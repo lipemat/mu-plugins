@@ -7,12 +7,12 @@ Converting a project which still carries these files loose in `wp-content/mu-plu
 
 ## Load order
 
-| Tier             | Entry                    | Loaded by                                                                   |
-|------------------|--------------------------|-----------------------------------------------------------------------------|
-| Object cache     | `object-cache/base.php`  | `wp-content/object-cache.php`, from `wp_start_object_cache()`               |
-| Autoloader       | `vendor/autoload.php`    | `wp-content/mu-plugins/lipe-mu-plugins.php`, the core plugin's autoloader   |
-| Must-use plugins | `load.php`               | `wp-content/mu-plugins/lipe-mu-plugins.php`, right after the autoloader     |
-| Classes          | `src/`, PSR-4 `Lipe\Mu\` | `require_once` from `object-cache/base.php`                                 |
+| Tier             | Entry                    | Loaded by                                                                 |
+|------------------|--------------------------|---------------------------------------------------------------------------|
+| Object cache     | `object-cache/base.php`  | `wp-content/object-cache.php`, from `wp_start_object_cache()`             |
+| Autoloader       | `vendor/autoload.php`    | `wp-content/mu-plugins/lipe-mu-plugins.php`, the core plugin's autoloader |
+| Must-use plugins | `load.php`               | `wp-content/mu-plugins/lipe-mu-plugins.php`, right after the autoloader   |
+| Classes          | `src/`, PSR-4 `Lipe\Mu\` | `require_once` from `object-cache/base.php`                               |
 
 The object cache runs before the autoloader exists, so `src/` is PSR-4 for static analysis and IDEs only. Every
 runtime load is an explicit `require_once`, so adding a class to `src/` means adding its `require_once` too.
@@ -26,10 +26,9 @@ would run it outside WordPress, from this package's own phpunit and phpstan boot
 - `plugins/` — one procedural module per file, loaded by `load.php` in a closure so module variables stay out of the
   global scope. Add a module by creating the file and adding it to the map in `get_modules_to_load()`, keyed by file
   name:
-  - `declares` — the global function names it declares.
-  - `installing` — optional, default `false`. `true` loads the module during `wp_installing()`, for API modules a
-    theme calls (`escape`, `memoize`, `template-crumbs`) and for hooks which must also apply during an install
-    (`disable-core-features`). `LIPE_MU_DISABLED_MODULES` still applies.
+    - `declares` — the global function names it declares.
+    - `installing` — optional, default `false`. `true` loads the module during `wp_installing()`, for API modules a
+      theme calls (`escape`, `memoize`, `template-crumbs`) and for hooks which must also apply during an install (`disable-core-features`). `LIPE_MU_DISABLED_MODULES` still applies.
 - `object-cache/` — `base.php` declares the `wp_cache_*` functions and requires a handler; `memcached.php` and
   `opcache.php` each declare a global `WP_Object_Cache`.
 - `stubs/` — the two files a consuming project copies and owns.
@@ -75,8 +74,8 @@ Two values are project-specific and are lost once the files are deleted. Copy th
 
 - `wp-content/mu-plugins/force-plugin-activation.php` — the `FORCE_ACTIVE`, `FORCE_DEBUG`, and `FORCE_DEACTIVATE`
   constants.
-- Any `OBJECT_CACHE_HANDLER` definition. Search the whole project: `local-config.php`, `local-config-sample.php`,
-  `dev/wp-unit/local-config.php`, and `.idea/runConfigurations/*.xml` all commonly hold one.
+- Any `OBJECT_CACHE_HANDLER` definition. Search the whole project: `local-config.php`, `wp-config-local.php`,
+  `wp-tests-config-local.php`, and `.idea/runConfigurations/*.xml` all commonly hold one.
 
 Done when all three plugin lists are written down, empty ones included, and every `OBJECT_CACHE_HANDLER` site is
 listed.
@@ -132,10 +131,10 @@ Done when that file's `require` resolves to an existing `object-cache/base.php`.
 
 The handlers moved and were renamed, so every path recorded in step 1 now points at nothing:
 
-| Old                                             | New                                                     |
-|-------------------------------------------------|---------------------------------------------------------|
-| `mu-plugins/wp-cache/object-cache-memcache.php` | `vendor/lipemat/mu-plugins/object-cache/memcached.php`  |
-| `mu-plugins/wp-cache/object-cache-opcache.php`  | `vendor/lipemat/mu-plugins/object-cache/opcache.php`    |
+| Old                                             | New                                                    |
+|-------------------------------------------------|--------------------------------------------------------|
+| `mu-plugins/wp-cache/object-cache-memcache.php` | `vendor/lipemat/mu-plugins/object-cache/memcached.php` |
+| `mu-plugins/wp-cache/object-cache-opcache.php`  | `vendor/lipemat/mu-plugins/object-cache/opcache.php`   |
 
 Done when every `OBJECT_CACHE_HANDLER` occurrence resolves to a file which exists.
 
@@ -161,7 +160,7 @@ Done when neither unprefixed name appears in the project.
 
 ```yaml
 scanDirectories:
-    - wp-content/plugins/core/vendor/lipemat/mu-plugins/plugins
+  - wp-content/plugins/core/vendor/lipemat/mu-plugins/plugins
 ```
 
 Also repoint any IDE run configuration which names `mu-plugins/wp-cache`, such as
