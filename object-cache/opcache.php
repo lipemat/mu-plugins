@@ -3,7 +3,7 @@ declare( strict_types=1 );
 /*
 Plugin Name: WordPress Opcache Cache Plugin
 Description: Opcache Object Cache plugin for WordPress.
-Version: 7.1.0
+Version: 7.2.0
 Author: Mat Lipe
 */
 
@@ -146,7 +146,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 	public function add( int|string $id, mixed $data, string $group = self::DEFAULT_GROUP, int $expire = 0 ): bool {
 		$key = $this->key( $id, $group );
 
-		if ( in_array( $group, $this->no_cache_groups, true ) ) {
+		if ( isset( $this->no_cache_groups[ $group ] ) ) {
 			$this->store_runtime( $key, $data );
 
 			return true;
@@ -197,7 +197,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 		$key = $this->key( $id, $group );
 		$path = $this->file_path( $key );
 		unset( $this->cache[ $key ] );
-		if ( \in_array( $group, $this->no_cache_groups, true ) ) {
+		if ( isset( $this->no_cache_groups[ $group ] ) ) {
 			return true;
 		}
 
@@ -276,7 +276,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 			return $this->cache[ $key ];
 		}
 
-		if ( in_array( $group, $this->no_cache_groups, true ) ) {
+		if ( isset( $this->no_cache_groups[ $group ] ) ) {
 			$this->store_runtime_miss( $key );
 			return false;
 		}
@@ -362,15 +362,11 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 	 */
 	public function delete_multiple( array $keys, string $group = 'default' ): array {
 		$keys = \array_unique( $keys );
-		if ( \in_array( $group, $this->no_cache_groups, true ) ) {
+		if ( isset( $this->no_cache_groups[ $group ] ) ) {
 			return \array_fill_keys( $keys, false );
 		}
 		$return = [];
 		foreach ( $keys as $key ) {
-			if ( in_array( $group, $this->no_cache_groups, true ) ) {
-				$return[ $key ] = false;
-				continue;
-			}
 			$return[ $key ] = $this->delete( $key, $group );
 		}
 
@@ -393,7 +389,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 	public function get_multiple( array $keys, string $group = self::DEFAULT_GROUP, bool $force = false ): array {
 		$return = [];
 		foreach ( $keys as $key ) {
-			if ( in_array( $group, $this->no_cache_groups, true ) ) {
+			if ( isset( $this->no_cache_groups[ $group ] ) ) {
 				$return[ $key ] = false;
 				continue;
 			}
@@ -484,7 +480,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 		$this->store_runtime( $key, $data );
 		$expire = \max( $expire, 0 );
 
-		if ( \in_array( $group, $this->no_cache_groups, true ) ) {
+		if ( isset( $this->no_cache_groups[ $group ] ) ) {
 			return true;
 		}
 

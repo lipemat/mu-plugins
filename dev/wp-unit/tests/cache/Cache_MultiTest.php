@@ -1,6 +1,6 @@
 <?php
 /** @noinspection PhpMultipleClassDeclarationsInspection, PhpIllegalPsrClassPathInspection */
-declare(strict_types=1);
+declare( strict_types=1 );
 
 use PHPUnit\Framework\Attributes\RequiresMethod;
 
@@ -13,6 +13,8 @@ use PHPUnit\Framework\Attributes\RequiresMethod;
  * @version   1.2.0
  */
 class Cache_MultiTest extends \Object_Cache_TestCase {
+	private const string OTHER_GROUP = 'unit-tests-other';
+
 
 	#[RequiresMethod( \WP_Object_Cache::class, 'instance' )]
 	public function test_set_multi(): void {
@@ -171,5 +173,25 @@ class Cache_MultiTest extends \Object_Cache_TestCase {
 		$this->assertSame( $counts['external'], WP_Object_Cache::instance()->stats['external'] );
 		$this->assertSame( $counts['get'] + 4, WP_Object_Cache::instance()->stats['get'] );
 		$this->assertSame( $counts['miss'], WP_Object_Cache::instance()->stats['miss'] );
+	}
+
+
+	public function test_get_multiple_stores_fetched_values_in_runtime(): void {
+		$this->object_cache->set_multiple( [ 'one' => 1, 'two' => 2 ] );
+		$this->object_cache->flush_runtime();
+
+		$this->object_cache->get_multiple( [ 'one', 'two' ] );
+
+		$this->assertSame( 2, $this->object_cache->cache[ $this->object_cache->key( 'two' ) ] );
+	}
+
+
+	public function test_get_multiple_keeps_other_runtime_entries(): void {
+		$this->object_cache->set( 'kept', 'runtime', self::OTHER_GROUP );
+		$this->object_cache->set_multiple( [ 'one' => 1 ] );
+
+		$this->object_cache->get_multiple( [ 'one', 'absent' ] );
+
+		$this->assertSame( 'runtime', $this->object_cache->cache[ $this->object_cache->key( 'kept', self::OTHER_GROUP ) ] );
 	}
 }

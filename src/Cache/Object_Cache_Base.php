@@ -9,7 +9,7 @@ namespace Lipe\Mu\Cache;
  * Loaded manually by `object-cache/base.php` because the drop-in runs
  * before the Composer autoloader is registered.
  *
- * @version 2.4.0
+ * @version 2.5.0
  */
 
 /**
@@ -93,13 +93,16 @@ abstract class Object_Cache_Base {
 	protected array $last_flushed = [];
 
 	/**
-	 * @var string[] Holds a list of cache groups that are
-	 *    shared across all sites in a multi-site installation
+	 * Groups shared across all sites in a multisite installation.
+	 *
+	 * @var array<array-key, true>
 	 */
 	protected array $global_groups = [];
 
 	/**
-	 * @var string[] Groups, which do not have a persistent cache.
+	 * Groups which do not have a persistent cache.
+	 *
+	 * @var array<array-key, true>
 	 */
 	protected array $no_cache_groups = [];
 
@@ -195,12 +198,7 @@ abstract class Object_Cache_Base {
 	 * @param string|string[] $groups List of groups that are global.
 	 */
 	final public function add_global_groups( string|array $groups ): void {
-		if ( ! \is_array( $groups ) ) {
-			$groups = (array) $groups;
-		}
-
-		$this->global_groups = \array_merge( $this->global_groups, $groups );
-		$this->global_groups = \array_unique( $this->global_groups );
+		$this->global_groups += \array_fill_keys( (array) $groups, true );
 	}
 
 
@@ -210,26 +208,17 @@ abstract class Object_Cache_Base {
 	 * @param string|string[] $groups A group, or an array of groups to add
 	 */
 	final public function add_non_persistent_groups( string|array $groups ): void {
-		if ( ! is_array( $groups ) ) {
-			$groups = (array) $groups;
-		}
-
-		$this->no_cache_groups = array_merge( $this->no_cache_groups, $groups );
-		$this->no_cache_groups = array_unique( $this->no_cache_groups );
+		$this->no_cache_groups += \array_fill_keys( (array) $groups, true );
 	}
 
 
 	/**
 	 * Remove a group or set of groups to list of non-persistent groups.
 	 *
-	 * @param string|string[] $groups A group, or an array of groups to add
+	 * @param string|string[] $groups A group, or an array of groups to remove
 	 */
 	final public function remove_non_persistent_groups( string|array $groups ): void {
-		if ( ! is_array( $groups ) ) {
-			$groups = (array) $groups;
-		}
-
-		$this->no_cache_groups = array_diff( $this->no_cache_groups, $groups );
+		$this->no_cache_groups = \array_diff_key( $this->no_cache_groups, \array_flip( (array) $groups ) );
 	}
 
 
@@ -342,7 +331,7 @@ abstract class Object_Cache_Base {
 		}
 
 		$last_changed = $this->cache[ $this->key( self::FLUSH_KEY, $group ) ] ?? false;
-		if ( ! \is_string( $last_changed ) && ! \in_array( $group, $this->no_cache_groups, true ) ) {
+		if ( ! \is_string( $last_changed ) && ! isset( $this->no_cache_groups[ $group ] ) ) {
 			$last_changed = $this->fetch_last_flushed( $group );
 		}
 		if ( ! \is_string( $last_changed ) ) {
@@ -363,7 +352,7 @@ abstract class Object_Cache_Base {
 	 * @return string|int
 	 */
 	private function get_prefix( string $group ): string|int {
-		if ( \in_array( $group, $this->global_groups, true ) ) {
+		if ( isset( $this->global_groups[ $group ] ) ) {
 			return $this->global_prefix;
 		}
 		return $this->blog_prefix;
@@ -648,11 +637,11 @@ abstract class Object_Cache_Base {
 					$stats[ $type ][ $action ][ $stat_key ] = $values;
 				}
 
-				if ( ! \in_array( $data[4], $stats[ $groups_key ], true ) ) {
-					$stats[ $groups_key ][] = $data[4];
-				}
+				$stats[ $groups_key ][ $data[4] ] = $data[4];
 			}
 		}
+		$stats['groups'] = \array_values( $stats['groups'] );
+		$stats['slow-ops-groups'] = \array_values( $stats['slow-ops-groups'] );
 
 		return $stats;
 	}

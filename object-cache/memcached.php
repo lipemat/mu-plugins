@@ -4,7 +4,7 @@ declare( strict_types=1 );
 /*
 Plugin Name: Memcached
 Description: MemcacheD backend for the WP Object Cache.
-Version: 9.4.0
+Version: 9.5.0
 Author: Mat Lipe
 
 As of version 6, this requires MemcacheD to be available and
@@ -151,7 +151,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 			$data = clone $data;
 		}
 
-		if ( in_array( $group, $this->no_cache_groups, true ) ) {
+		if ( isset( $this->no_cache_groups[ $group ] ) ) {
 			$this->store_runtime( $key, $data );
 
 			return true;
@@ -233,7 +233,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 	public function delete( int|string $id, string $group = self::DEFAULT_GROUP ): bool {
 		$key = $this->key( $id, $group );
 		unset( $this->cache[ $key ] );
-		if ( in_array( $group, $this->no_cache_groups, true ) ) {
+		if ( isset( $this->no_cache_groups[ $group ] ) ) {
 			return true;
 		}
 
@@ -297,7 +297,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 		$value = false;
 		$found = false;
 
-		if ( isset( $this->cache[ $key ] ) && ( ! $force || \in_array( $group, $this->no_cache_groups, true ) ) ) {
+		if ( isset( $this->cache[ $key ] ) && ( ! $force || isset( $this->no_cache_groups[ $group ] ) ) ) {
 			if ( \is_object( $this->cache[ $key ] ) ) {
 				$value = clone $this->cache[ $key ];
 			} else {
@@ -305,7 +305,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 			}
 			$found = false !== $value || ! isset( $this->missing[ $key ] );
 			$this->update_stats( 'get', $group, $id );
-		} elseif ( \in_array( $group, $this->no_cache_groups, true ) ) {
+		} elseif ( isset( $this->no_cache_groups[ $group ] ) ) {
 			$this->store_runtime_miss( $key );
 		} else {
 			$this->timer_start();
@@ -352,7 +352,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 			$cache_key = $this->key( $id, $group );
 			$return[ $cache_key ] = false;
 			unset( $this->cache[ $cache_key ] );
-			if ( \in_array( $group, $this->no_cache_groups, true ) ) {
+			if ( isset( $this->no_cache_groups[ $group ] ) ) {
 				continue;
 			}
 			$keys_to_delete[ $cache_key ] = $id;
@@ -405,7 +405,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 				continue;
 			}
 			$return[ $key ] = false;
-			if ( \in_array( $group, $this->no_cache_groups, true ) ) {
+			if ( isset( $this->no_cache_groups[ $group ] ) ) {
 				$this->store_runtime_miss( $key );
 				continue;
 			}
@@ -435,8 +435,6 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 			$this->update_stats( 'get_multi', $group, \implode( ', ', $keys ) );
 		}
 
-		$this->cache = \array_merge( $this->cache, $return );
-
 		return \array_combine( $keys, \array_values( $return ) );
 	}
 
@@ -461,7 +459,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 				$item = clone $item;
 			}
 			$this->store_runtime( $key, $item );
-			if ( \in_array( $group, $this->no_cache_groups, true ) ) {
+			if ( isset( $this->no_cache_groups[ $group ] ) ) {
 				continue;
 			}
 			$sets[ $key ] = $item;
@@ -525,7 +523,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 
 		$this->store_runtime( $key, $data );
 
-		if ( \in_array( $group, $this->no_cache_groups, true ) ) {
+		if ( isset( $this->no_cache_groups[ $group ] ) ) {
 			return true;
 		}
 
