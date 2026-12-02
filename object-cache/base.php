@@ -15,7 +15,7 @@ declare( strict_types=1 );
  *
  * @see     stubs/object-cache.php
  *
- * @version 8.0.0
+ * @version 8.0.1
  */
 
 // Stop direct access
@@ -111,9 +111,7 @@ function wp_cache_flush_group( string $group = WP_Object_Cache::DEFAULT_GROUP ):
  * @return bool True on success, false on failure.
  */
 function wp_cache_flush_runtime(): bool {
-	WP_Object_Cache::instance()->cache = [];
-	WP_Object_Cache::instance()->reset_stats();
-	return true;
+	return WP_Object_Cache::instance()->flush_runtime();
 }
 
 /**

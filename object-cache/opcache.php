@@ -3,7 +3,7 @@ declare( strict_types=1 );
 /*
 Plugin Name: WordPress Opcache Cache Plugin
 Description: Opcache Object Cache plugin for WordPress.
-Version: 7.0.2
+Version: 7.0.3
 Author: Mat Lipe
 */
 
@@ -18,8 +18,8 @@ Author: Mat Lipe
  *
  */
 
-use Lipe\Mu\Cache\ObjectCache;
 use Lipe\Mu\Cache\Object_Cache_Base;
+use Lipe\Mu\Cache\ObjectCache;
 
 // Stop direct access
 if ( ! \defined( 'ABSPATH' ) ) {
@@ -45,18 +45,17 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 	public const DEFAULT_GROUP = 'default';
 
 	/**
-	 * @var bool Stores if opcache is available.
-	 */
-	private bool $is_opcache_enabled;
-
-
-	/**
 	 * Cache entries are executable PHP, so the file names are distinct
 	 * enough to flush without touching the directory's own files.
 	 */
 	private const string CACHE_SUFFIX = '.cache.php';
 
 	private const string TEMP_SUFFIX = '.tmp.php';
+
+	/**
+	 * @var bool Stores if opcache is available.
+	 */
+	private bool $is_opcache_enabled;
 
 
 	/**
@@ -148,7 +147,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 		$key = $this->key( $id, $group );
 
 		if ( in_array( $group, $this->no_cache_groups, true ) ) {
-			$this->cache[ $key ] = $data;
+			$this->store_runtime( $key, $data );
 
 			return true;
 		}
@@ -159,7 +158,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 
 		if ( $this->set( $id, $data, $group, $expire ) ) {
 			$this->update_stats( 'add', $group, $id, 0, $data );
-			$this->cache[ $key ] = $data;
+			$this->store_runtime( $key, $data );
 		}
 
 		return true;
@@ -223,8 +222,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 	 * @return bool Always returns true
 	 */
 	public function flush(): bool {
-		$this->cache = [];
-		$this->reset_stats();
+		$this->flush_runtime();
 
 		$files = \array_filter( $this->cached_files(), \is_file( ... ) );
 		if ( $this->is_opcache_enabled ) {
@@ -268,7 +266,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 
 		if ( ! $force && isset( $this->cache[ $key ] ) ) {
 			$this->update_stats( 'get', $group, $id );
-			$found = true;
+			$found = false !== $this->cache[ $key ] || ! isset( $this->missing[ $key ] );
 
 			if ( is_object( $this->cache[ $key ] ) ) {
 				return clone $this->cache[ $key ];
@@ -278,14 +276,14 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 		}
 
 		if ( in_array( $group, $this->no_cache_groups, true ) ) {
-			$this->cache[ $key ] = false;
+			$this->store_runtime_miss( $key );
 			return false;
 		}
 
 		$file = $this->file_path( $key );
 
 		if ( ! file_exists( $file ) ) {
-			$this->cache[ $key ] = false;
+			$this->store_runtime_miss( $key );
 			$this->update_stats( 'miss', $group, $id );
 			return false;
 		}
@@ -300,10 +298,10 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 		}
 
 		if ( null !== $data ) {
-			$this->cache[ $key ] = $data;
+			$this->store_runtime( $key, $data );
 			$found = true;
 		} else {
-			$this->cache[ $key ] = false;
+			$this->store_runtime_miss( $key );
 			return false;
 		}
 
@@ -440,7 +438,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 	public function set( int|string $id, mixed $data, string $group = self::DEFAULT_GROUP, int $expire = 0 ): bool {
 		$key = $this->key( $id, $group );
 
-		$this->cache[ $key ] = $data;
+		$this->store_runtime( $key, $data );
 		$expire = \max( $expire, 0 );
 
 		if ( \in_array( $group, $this->no_cache_groups, true ) ) {
@@ -592,7 +590,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 	 * @notice `var_export` fully qualifies the class, so the leading
 	 *        backslash is part of what gets replaced.
 	 *
-	 * @link http://us1.php.net/manual/en/language.oop5.magic.php#object.set-state
+	 * @link   http://us1.php.net/manual/en/language.oop5.magic.php#object.set-state
 	 *
 	 * @param string $data
 	 *

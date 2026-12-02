@@ -9,7 +9,7 @@ namespace Lipe\Mu\Cache;
  * Loaded manually by `object-cache/base.php` because the drop-in runs
  * before the Composer autoloader is registered.
  *
- * @version 2.0.0
+ * @version 2.2.0
  */
 /**
  * @phpstan-type STAT 'add'|'delete'|'delete_multi'|'external'|'get'|'get_multi'|'miss'|'set'|'set_multi'|'incr'|'decr'|'replace'|'slow-ops'
@@ -46,6 +46,13 @@ abstract class Object_Cache_Base {
 	 * @var array<string, mixed>
 	 */
 	public array $cache = [];
+
+	/**
+	 * Runtime cache keys holding a miss rather than a stored `false`.
+	 *
+	 * @var array<string, true>
+	 */
+	protected array $missing = [];
 
 	/**
 	 * Count of how many times each operation was called.
@@ -227,6 +234,42 @@ abstract class Object_Cache_Base {
 	 */
 	final public function flush_group( string $group = 'default' ): bool {
 		return \WP_Object_Cache::instance()->set( static::FLUSH_KEY, microtime(), $group );
+	}
+
+
+	/**
+	 * Empty the runtime cache without touching the persistent cache.
+	 *
+	 * @return bool
+	 */
+	final public function flush_runtime(): bool {
+		$this->cache = [];
+		$this->missing = [];
+		$this->reset_stats();
+		return true;
+	}
+
+
+	/**
+	 * Store a value in the runtime cache.
+	 *
+	 * @param string $key   - Built cache key.
+	 * @param mixed  $value - Value to store.
+	 */
+	final protected function store_runtime( string $key, mixed $value ): void {
+		$this->cache[ $key ] = $value;
+		unset( $this->missing[ $key ] );
+	}
+
+
+	/**
+	 * Store a persistent cache miss in the runtime cache.
+	 *
+	 * @param string $key - Built cache key.
+	 */
+	final protected function store_runtime_miss( string $key ): void {
+		$this->cache[ $key ] = false;
+		$this->missing[ $key ] = true;
 	}
 
 

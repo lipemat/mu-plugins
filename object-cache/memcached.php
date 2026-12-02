@@ -4,15 +4,15 @@ declare( strict_types=1 );
 /*
 Plugin Name: Memcached
 Description: MemcacheD backend for the WP Object Cache.
-Version: 9.2.0
+Version: 9.2.2
 Author: Mat Lipe
 
 As of version 6, this requires MemcacheD to be available and
 does not support Memcache.
 */
 
-use Lipe\Mu\Cache\ObjectCache;
 use Lipe\Mu\Cache\Object_Cache_Base;
+use Lipe\Mu\Cache\ObjectCache;
 
 // Stop direct access
 if ( ! \defined( 'ABSPATH' ) ) {
@@ -134,7 +134,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 		}
 
 		if ( in_array( $group, $this->no_cache_groups, true ) ) {
-			$this->cache[ $key ] = $data;
+			$this->store_runtime( $key, $data );
 
 			return true;
 		}
@@ -150,7 +150,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 
 		if ( false !== $result ) {
 			$this->update_stats( 'add', $group, $id, $elapsed, $data );
-			$this->cache[ $key ] = $data;
+			$this->store_runtime( $key, $data );
 		}
 
 		return $result;
@@ -173,7 +173,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 		$mc = $this->get_mc( $group );
 		$this->timer_start();
 		$mc->add( $key, 0 );
-		$this->cache[ $key ] = (int) $mc->increment( $key, $offset );
+		$this->store_runtime( $key, (int) $mc->increment( $key, $offset ) );
 		$this->update_stats( 'incr', $group, $id, $this->timer_stop() );
 
 		return $this->cache[ $key ];
@@ -194,10 +194,11 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 		$key = $this->key( $id, $group );
 		$mc = $this->get_mc( $group );
 		$this->timer_start();
-		$this->cache[ $key ] = $mc->decrement( $key, $offset );
+		$value = $mc->decrement( $key, $offset );
+		$this->store_runtime( $key, $value );
 		$this->update_stats( 'decr', $group, $id, $this->timer_stop() );
 
-		return $this->cache[ $key ];
+		return $value;
 	}
 
 
@@ -234,8 +235,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 	 * @return bool
 	 */
 	public function flush(): bool {
-		$this->cache = [];
-		$this->reset_stats();
+		$this->flush_runtime();
 		foreach ( $this->mc as $mc ) {
 			if ( ! $mc->flush() ) {
 				return false;
@@ -288,10 +288,10 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 			} else {
 				$value = $this->cache[ $key ];
 			}
-			$found = true;
+			$found = false !== $value || ! isset( $this->missing[ $key ] );
 			$this->update_stats( 'get', $group, $id );
 		} elseif ( \in_array( $group, $this->no_cache_groups, true ) ) {
-			$this->cache[ $key ] = false;
+			$this->store_runtime_miss( $key );
 		} else {
 			$this->timer_start();
 			$value = $mc->get( $key );
@@ -304,7 +304,11 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 			} else {
 				$found = true;
 			}
-			$this->cache[ $key ] = $value;
+			if ( $found ) {
+				$this->store_runtime( $key, $value );
+			} else {
+				$this->store_runtime_miss( $key );
+			}
 			$this->update_stats( 'external', $group, $id, $elapsed, $value );
 		}
 		if ( ! $found ) {
@@ -386,6 +390,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 			}
 			$return[ $key ] = false;
 			if ( \in_array( $group, $this->no_cache_groups, true ) ) {
+				$this->store_runtime_miss( $key );
 				continue;
 			}
 			$keys_to_get[ $key ] = $id;
@@ -400,8 +405,10 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 					if ( null === $value ) {
 						$this->update_stats( 'miss', $group, $keys_to_get[ $key ] );
 						$results[ $key ] = false;
+						$this->store_runtime_miss( $key );
 					} else {
 						$this->update_stats( 'external', $group, $keys_to_get[ $key ] );
+						$this->store_runtime( $key, $value );
 					}
 				}
 				$return = \array_merge( $return, $results );
@@ -436,7 +443,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 			if ( \is_object( $item ) ) {
 				$item = clone $item;
 			}
-			$this->cache[ $key ] = $item;
+			$this->store_runtime( $key, $item );
 			if ( \in_array( $group, $this->no_cache_groups, true ) ) {
 				continue;
 			}
@@ -476,7 +483,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 		$result = $mc->replace( $key, $data, $this->convert_expire_time( $expire ) );
 		$this->update_stats( 'replace', $group, $id, $this->timer_stop(), $data );
 		if ( false !== $result ) {
-			$this->cache[ $key ] = $data;
+			$this->store_runtime( $key, $data );
 		}
 
 		return $result;
@@ -499,7 +506,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 			$data = clone $data;
 		}
 
-		$this->cache[ $key ] = $data;
+		$this->store_runtime( $key, $data );
 
 		if ( in_array( $group, $this->no_cache_groups, true ) ) {
 			return true;
