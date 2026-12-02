@@ -3,7 +3,7 @@ declare( strict_types=1 );
 /*
 Plugin Name: WordPress Opcache Cache Plugin
 Description: Opcache Object Cache plugin for WordPress.
-Version: 7.0.4
+Version: 7.1.0
 Author: Mat Lipe
 */
 
@@ -42,7 +42,7 @@ if ( ! \defined( 'WP_CACHE_DIR' ) ) {
  *
  */
 final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
-	public const DEFAULT_GROUP = 'default';
+	public const string DEFAULT_GROUP = 'default';
 
 	/**
 	 * Cache entries are executable PHP, so the file names are distinct
@@ -259,8 +259,9 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 	 * @return bool|mixed False on failure to retrieve contents, or the cache contents on found.
 	 */
 	public function get( int|string $id, string $group = self::DEFAULT_GROUP, bool $force = false, ?bool &$found = null ): mixed {
-		$data = ''; // overridden by cached data.
-		$exp = 10; // overridden by cached data.
+		if ( self::FLUSH_KEY === $id ) {
+			$this->increment_backend_counter( 'nested_last_flushed' );
+		}
 		$key = $this->key( $id, $group );
 		$found = false;
 
@@ -289,7 +290,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 		}
 
 		$this->timer_start();
-		include $file;
+		[ $data, $exp ] = $this->include_file( $file );
 		$this->update_stats( 'external', $group, $id, $this->timer_stop(), $data );
 
 		if ( $exp < time() ) {
@@ -306,6 +307,48 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 		}
 
 		return $this->cache[ $key ];
+	}
+
+
+	/**
+	 * Read a group's `last_flushed` value straight from its cache file.
+	 *
+	 * @param string $group - Where the cache contents are grouped.
+	 *
+	 * @return string|false The stored value, or `false` when missing or expired.
+	 */
+	protected function fetch_last_flushed( string $group ): string|false {
+		$file = $this->file_path( $this->key( self::FLUSH_KEY, $group ) );
+		if ( ! \file_exists( $file ) ) {
+			return false;
+		}
+
+		$this->timer_start();
+		[ $data, $exp ] = $this->include_file( $file );
+		$this->timer_stop();
+
+		if ( $exp < \time() ) {
+			$this->delete( self::FLUSH_KEY, $group );
+			return false;
+		}
+
+		return \is_string( $data ) ? $data : false;
+	}
+
+
+	/**
+	 * Execute a cache file, which assigns its value and expiration.
+	 *
+	 * @param string $file - Path of the cache file.
+	 *
+	 * @return array{0: mixed, 1: int} The value and its expiration timestamp.
+	 */
+	private function include_file( string $file ): array {
+		$data = ''; // overridden by cached data.
+		$exp = 10; // overridden by cached data.
+		include $file;
+
+		return [ $data, $exp ];
 	}
 
 
@@ -480,11 +523,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 		}
 
 		if ( \is_array( $data ) ) {
-			foreach ( $data as $value ) {
-				if ( ! $this->is_persistable( $value ) ) {
-					return false;
-				}
-			}
+			return \array_all( $data, $this->is_persistable( ... ) );
 		}
 
 		return true;

@@ -12,6 +12,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 final class Cache_Round_Trip_Stats_Memcached_Test extends \Object_Cache_TestCase {
 	private const string GROUP         = 'unit-tests';
 	private const string RUNTIME_GROUP = 'unit-tests-runtime';
+	private const string OTHER_GROUP   = 'unit-tests-other';
 
 
 	public function set_up(): void {
@@ -27,6 +28,66 @@ final class Cache_Round_Trip_Stats_Memcached_Test extends \Object_Cache_TestCase
 
 		$this->assertSame( 2, $this->counter( 'backend_get' ), 'The `last_flushed` fetch and the item fetch.' );
 		$this->assertSame( 1, $this->counter( 'backend_set' ), 'The new `last_flushed` value is stored.' );
+	}
+
+
+	public function test_key_repeated_in_group_reads_last_flushed_once(): void {
+		$this->object_cache->key( 'first', self::GROUP );
+		$this->object_cache->key( 'second', self::GROUP );
+		$this->object_cache->key( 'first', self::GROUP );
+
+		$this->assertSame( 1, $this->counter( 'backend_get' ) );
+	}
+
+
+	public function test_key_per_group_reads_last_flushed_once_each(): void {
+		$this->object_cache->key( 'item', self::GROUP );
+		$this->object_cache->key( 'item', self::OTHER_GROUP );
+		$this->object_cache->key( 'other', self::GROUP );
+
+		$this->assertSame( 2, $this->counter( 'backend_get' ) );
+	}
+
+
+	public function test_key_per_blog_reads_last_flushed_once_each(): void {
+		$this->object_cache->key( 'item', self::GROUP );
+		$this->object_cache->switch_to_blog( 7 );
+		$this->object_cache->key( 'item', self::GROUP );
+
+		$this->object_cache->switch_to_blog( get_current_blog_id() );
+		$this->object_cache->key( 'item', self::GROUP );
+
+		$this->assertSame( 2, $this->counter( 'backend_get' ) );
+	}
+
+
+	public function test_key_after_flush_runtime_reads_last_flushed_again(): void {
+		$this->object_cache->key( 'item', self::GROUP );
+		$this->object_cache->flush_runtime();
+
+		$this->object_cache->key( 'item', self::GROUP );
+
+		$this->assertSame( 1, $this->counter( 'backend_get' ), '`flush_runtime()` resets the stats too, so only the second read counts.' );
+	}
+
+
+	public function test_key_after_flush_group_skips_backend_get(): void {
+		$this->object_cache->key( 'item', self::GROUP );
+
+		$this->object_cache->flush_group( self::GROUP );
+		$this->object_cache->key( 'item', self::GROUP );
+
+		$this->assertSame( 1, $this->counter( 'backend_get' ), 'Only the first read; the new value comes from the runtime cache.' );
+	}
+
+
+	public function test_key_of_non_persistent_group_skips_backend(): void {
+		$this->object_cache->add_non_persistent_groups( self::RUNTIME_GROUP );
+
+		$this->object_cache->key( 'item', self::RUNTIME_GROUP );
+
+		$this->assertSame( 0, $this->counter( 'backend_get' ), 'Nothing is read.' );
+		$this->assertSame( 0, $this->counter( 'backend_set' ), 'Nothing is written.' );
 	}
 
 
@@ -111,7 +172,7 @@ final class Cache_Round_Trip_Stats_Memcached_Test extends \Object_Cache_TestCase
 
 
 	/**
-	 * Load the group's `last_flushed` into the runtime cache.
+	 * Load the group's `last_flushed` for this request.
 	 */
 	private function warm_group(): void {
 		$this->object_cache->get( 'warm', self::GROUP );

@@ -4,7 +4,7 @@ declare( strict_types=1 );
 /*
 Plugin Name: Memcached
 Description: MemcacheD backend for the WP Object Cache.
-Version: 9.3.0
+Version: 9.4.0
 Author: Mat Lipe
 
 As of version 6, this requires MemcacheD to be available and
@@ -110,6 +110,24 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 			$expire = time() + $expire;
 		}
 		return $expire;
+	}
+
+
+	/**
+	 * Read a group's `last_flushed` value straight from Memcached.
+	 *
+	 * @param string $group - Where the cache contents are grouped.
+	 *
+	 * @return string|false The stored value, or `false` when missing.
+	 */
+	protected function fetch_last_flushed( string $group ): string|false {
+		$key = $this->key( self::FLUSH_KEY, $group );
+		$this->timer_start();
+		$value = $this->get_mc( $group )->get( $key );
+		$this->timer_stop();
+		$this->increment_backend_counter( 'backend_get' );
+
+		return \is_string( $value ) ? $value : false;
 	}
 
 
@@ -236,12 +254,9 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 	 */
 	public function flush(): bool {
 		$this->flush_runtime();
-		foreach ( $this->mc as $mc ) {
-			if ( ! $mc->flush() ) {
-				return false;
-			}
-		}
-		return true;
+		return \array_all( $this->mc, function( \Memcached $mc ): bool {
+			return $mc->flush();
+		} );
 	}
 
 
@@ -249,12 +264,9 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 	 * Close all connections.
 	 */
 	public function close(): bool {
-		foreach ( $this->mc as $mc ) {
-			if ( ! $mc->quit() ) {
-				return false;
-			}
-		}
-		return true;
+		return \array_all( $this->mc, function( \Memcached $mc ): bool {
+			return $mc->quit();
+		} );
 	}
 
 
@@ -277,6 +289,9 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 	 * @return bool|mixed False on failure to retrieve contents, or the cache contents on found
 	 */
 	public function get( int|string $id, string $group = self::DEFAULT_GROUP, bool $force = false, ?bool &$found = null ): mixed {
+		if ( self::FLUSH_KEY === $id ) {
+			$this->increment_backend_counter( 'nested_last_flushed' );
+		}
 		$key = $this->key( $id, $group );
 		$mc = $this->get_mc( $group );
 		$value = false;
@@ -504,13 +519,13 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 	 */
 	public function set( int|string $id, mixed $data, string $group = 'default', int $expire = 0 ): bool {
 		$key = $this->key( $id, $group );
-		if ( is_object( $data ) ) {
+		if ( \is_object( $data ) ) {
 			$data = clone $data;
 		}
 
 		$this->store_runtime( $key, $data );
 
-		if ( in_array( $group, $this->no_cache_groups, true ) ) {
+		if ( \in_array( $group, $this->no_cache_groups, true ) ) {
 			return true;
 		}
 

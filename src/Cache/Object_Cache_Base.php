@@ -9,7 +9,7 @@ namespace Lipe\Mu\Cache;
  * Loaded manually by `object-cache/base.php` because the drop-in runs
  * before the Composer autoloader is registered.
  *
- * @version 2.3.0
+ * @version 2.4.0
  */
 
 /**
@@ -21,7 +21,17 @@ namespace Lipe\Mu\Cache;
 abstract class Object_Cache_Base {
 	public const DEFAULT_GROUP = 'default';
 
+	/**
+	 * Key used to store the last time a group was flushed.
+	 *
+	 * @notice NOT the same as the `last_changed` value used in WordPress core!
+	 */
 	protected const string FLUSH_KEY = 'last_flushed';
+
+	/**
+	 * Whitespace removed from cache keys: the ASCII set `\s` matches.
+	 */
+	private const string WHITESPACE = " \t\n\v\f\r";
 
 	/**
 	 * Default expiration when `0` is passed as items not
@@ -75,6 +85,14 @@ abstract class Object_Cache_Base {
 	protected array $missing = [];
 
 	/**
+	 * Whitespace-stripped `last_flushed` value for this request,
+	 * keyed by `"{prefix}:{group}"`.
+	 *
+	 * @var array<string, string>
+	 */
+	protected array $last_flushed = [];
+
+	/**
 	 * @var string[] Holds a list of cache groups that are
 	 *    shared across all sites in a multi-site installation
 	 */
@@ -122,6 +140,11 @@ abstract class Object_Cache_Base {
 	 */
 	protected bool $wp_debug;
 
+	/**
+	 * `WP_CACHE_KEY_SALT` without whitespace.
+	 */
+	private string $key_salt;
+
 
 	/**
 	 * Reset the class properties.
@@ -131,6 +154,7 @@ abstract class Object_Cache_Base {
 		$this->global_prefix =
 			( is_multisite() || ( defined( 'CUSTOM_USER_TABLE' ) && defined( 'CUSTOM_USER_META_TABLE' ) ) ) ? 'global' : $table_prefix;
 		$this->blog_prefix = is_multisite() ? $blog_id : $table_prefix;
+		$this->key_salt = $this->strip_whitespace( WP_CACHE_KEY_SALT );
 		$this->reset_stats();
 		$this->wp_debug = \defined( 'WP_DEBUG' ) && WP_DEBUG;
 	}
@@ -143,17 +167,40 @@ abstract class Object_Cache_Base {
 
 
 	/**
+	 * Read a persistent group's `last_flushed` value straight from the backend.
+	 *
+	 * @param string $group - Where the cache contents are grouped.
+	 *
+	 * @return string|false The stored value, or `false` when missing.
+	 */
+	abstract protected function fetch_last_flushed( string $group ): string|false;
+
+
+	/**
+	 * Sets the data contents into the cache.
+	 *
+	 * @param int|string $id     - What to call the contents in the cache.
+	 * @param mixed      $data   - The contents to store in the cache.
+	 * @param string     $group  - Where to group the cache contents.
+	 * @param int        $expire - When to expire the cache contents in seconds.
+	 *
+	 * @return bool
+	 */
+	abstract public function set( int|string $id, mixed $data, string $group = self::DEFAULT_GROUP, int $expire = 0 ): bool;
+
+
+	/**
 	 * Sets the list of global groups.
 	 *
 	 * @param string|string[] $groups List of groups that are global.
 	 */
 	final public function add_global_groups( string|array $groups ): void {
-		if ( ! is_array( $groups ) ) {
+		if ( ! \is_array( $groups ) ) {
 			$groups = (array) $groups;
 		}
 
-		$this->global_groups = array_merge( $this->global_groups, $groups );
-		$this->global_groups = array_unique( $this->global_groups );
+		$this->global_groups = \array_merge( $this->global_groups, $groups );
+		$this->global_groups = \array_unique( $this->global_groups );
 	}
 
 
@@ -210,22 +257,19 @@ abstract class Object_Cache_Base {
 	 * @return string Returns the calculated cache id
 	 */
 	final public function key( int|string|float $id, string $group = self::DEFAULT_GROUP ): string {
-		if ( '' === $group ) {
-			$group = self::DEFAULT_GROUP;
+		$group = $this->normalize_group( $group );
+		$name = "{$group}:{$id}";
+		if ( \is_string( \strpbrk( $name, self::WHITESPACE ) ) ) {
+			$name = $this->strip_whitespace( $name );
 		}
 
-		if ( \in_array( $group, $this->global_groups, true ) ) {
-			$prefix = $this->global_prefix;
-		} else {
-			$prefix = $this->blog_prefix;
-		}
-
+		$prefix = $this->get_prefix( $group );
 		// Don't flush the `last_changed` group.
-		if ( static::FLUSH_KEY !== $id ) {
-			$prefix .= ":{$this->get_group_last_changed( $group )}";
+		if ( static::FLUSH_KEY === $id ) {
+			return "{$name}:{$prefix}:{$this->key_salt}";
 		}
 
-		return (string) \preg_replace( '/\s+/', '', "{$group}:{$id}:{$prefix}:" . WP_CACHE_KEY_SALT );
+		return "{$name}:{$prefix}:{$this->get_last_flushed( $prefix, $group )}:{$this->key_salt}";
 	}
 
 
@@ -237,7 +281,12 @@ abstract class Object_Cache_Base {
 	 * @return bool
 	 */
 	final public function flush_group( string $group = 'default' ): bool {
-		return \WP_Object_Cache::instance()->set( static::FLUSH_KEY, microtime(), $group );
+		$group = $this->normalize_group( $group );
+
+		$last_flushed_key = $this->get_memo_key( $this->get_prefix( $group ), $group );
+		unset( $this->last_flushed[ $last_flushed_key ] );
+
+		return $this->set( static::FLUSH_KEY, \microtime(), $group );
 	}
 
 
@@ -249,6 +298,7 @@ abstract class Object_Cache_Base {
 	final public function flush_runtime(): bool {
 		$this->cache = [];
 		$this->missing = [];
+		$this->last_flushed = [];
 		$this->reset_stats();
 		return true;
 	}
@@ -278,26 +328,82 @@ abstract class Object_Cache_Base {
 
 
 	/**
-	 * Get the last time this group was changed.
+	 * Get a group's memoized `last_flushed` value, reading it on first use.
 	 *
-	 * Modeled after `wp_cache_get_last_changed` but using internal
-	 * calls to reduce overhead and improve unit test reliability.
+	 * @param string|int $prefix - Prefix of the group.
+	 * @param string     $group  - Where the cache contents are grouped.
 	 *
-	 * @see wp_cache_get_last_changed()
+	 * @return string
+	 */
+	private function get_last_flushed( string|int $prefix, string $group ): string {
+		$memo_key = $this->get_memo_key( $prefix, $group );
+		if ( isset( $this->last_flushed[ $memo_key ] ) ) {
+			return $this->last_flushed[ $memo_key ];
+		}
+
+		$last_changed = $this->cache[ $this->key( self::FLUSH_KEY, $group ) ] ?? false;
+		if ( ! \is_string( $last_changed ) && ! \in_array( $group, $this->no_cache_groups, true ) ) {
+			$last_changed = $this->fetch_last_flushed( $group );
+		}
+		if ( ! \is_string( $last_changed ) ) {
+			$last_changed = \microtime();
+			$this->set( self::FLUSH_KEY, $last_changed, $group );
+		}
+
+		$this->last_flushed[ $memo_key ] = $this->strip_whitespace( $last_changed );
+		return $this->last_flushed[ $memo_key ];
+	}
+
+
+	/**
+	 * Prefix keeping blog specific groups apart.
+	 *
+	 * @param string $group - Where the cache contents are grouped.
+	 *
+	 * @return string|int
+	 */
+	private function get_prefix( string $group ): string|int {
+		if ( \in_array( $group, $this->global_groups, true ) ) {
+			return $this->global_prefix;
+		}
+		return $this->blog_prefix;
+	}
+
+
+	/**
+	 * Key of a group's entry in the `last_flushed` memo.
+	 *
+	 * @param string|int $prefix - Prefix of the group.
+	 * @param string     $group  - Where the cache contents are grouped.
+	 *
+	 * @return string
+	 */
+	private function get_memo_key( string|int $prefix, string $group ): string {
+		return "{$prefix}:{$group}";
+	}
+
+
+	/**
+	 * The empty group is the default group.
 	 *
 	 * @param string $group - Where the cache contents are grouped.
 	 *
 	 * @return string
 	 */
-	final public function get_group_last_changed( string $group ): string {
-		$this->increment_backend_counter( 'nested_last_flushed' );
-		$last_changed = \WP_Object_Cache::instance()->get( self::FLUSH_KEY, $group );
-		if ( false === $last_changed ) {
-			$last_changed = \microtime();
-			\WP_Object_Cache::instance()->set( self::FLUSH_KEY, $last_changed, $group );
-		}
+	private function normalize_group( string $group ): string {
+		return '' === $group ? self::DEFAULT_GROUP : $group;
+	}
 
-		return $last_changed;
+
+	/**
+	 * Remove every whitespace character, as cache keys may not contain any.
+	 *
+	 * @param string $value - Part of a cache key.
+	 *
+	 * @return string
+	 */
+	private function strip_whitespace( string $value ): string {
+		return \str_replace( \str_split( self::WHITESPACE ), '', $value );
 	}
 
 
@@ -351,7 +457,7 @@ abstract class Object_Cache_Base {
 			++ $this->stats['slow-ops'];
 			$backtrace = '';
 			if ( \function_exists( 'wp_debug_backtrace_summary' ) ) {
-				$backtrace = wp_debug_backtrace_summary( null, 0, true );
+				$backtrace = wp_debug_backtrace_summary();
 			}
 			$this->stat_operations['slow-ops'][] = [ $action, (string) $id, $size, $elapsed, $group, $backtrace ];
 		}
@@ -369,6 +475,8 @@ abstract class Object_Cache_Base {
 	 * The `external` counter tracks per key access but calls like get_multi()
 	 * may access multiple keys in a single round-trip. This counter tracks
 	 * the number of round-trips to the backend.
+	 *
+	 * `nested_last_flushed` counts `last_flushed` reads through the public `get()`.
 	 *
 	 * @phpstan-param COUNTER $counter
 	 *
@@ -440,7 +548,7 @@ abstract class Object_Cache_Base {
 		if ( ! $this->wp_debug ) {
 			return true;
 		}
-		$this->time_start = microtime( true );
+		$this->time_start = \microtime( true );
 		return true;
 	}
 
@@ -454,7 +562,7 @@ abstract class Object_Cache_Base {
 		if ( ! $this->wp_debug ) {
 			return 0;
 		}
-		$total = ( microtime( true ) - $this->time_start );
+		$total = ( \microtime( true ) - $this->time_start );
 		$this->time_total += $total;
 		return $total;
 	}

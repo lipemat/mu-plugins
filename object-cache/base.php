@@ -15,7 +15,7 @@ declare( strict_types=1 );
  *
  * @see     stubs/object-cache.php
  *
- * @version 8.0.1
+ * @version 8.1.0
  */
 
 // Stop direct access
