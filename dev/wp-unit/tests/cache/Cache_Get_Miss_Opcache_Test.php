@@ -34,6 +34,17 @@ final class Cache_Get_Miss_Opcache_Test extends \Object_Cache_TestCase {
 	}
 
 
+	public function test_get_expired_deletes_cache_file(): void {
+		self::store_late_in_file( $this->object_cache, 'value', \time() - 1 );
+		$file = PrivateAccess::in()->call_private_method( $this->object_cache, 'file_path', [ $this->get_cache_key( 'late', self::GROUP ) ] );
+		self::assertFileExists( $file, 'The expired entry is on disk before the read.' );
+
+		$this->object_cache->get( 'late', self::GROUP );
+
+		self::assertFileDoesNotExist( $file, 'Reading the expired entry removes it.' );
+	}
+
+
 	public function test_get_false_stored_elsewhere_after_miss_reports_found(): void {
 		$this->object_cache->get( 'late', self::GROUP );
 		self::store_late_in_file( $this->object_cache, false, \time() + HOUR_IN_SECONDS );

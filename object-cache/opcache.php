@@ -3,7 +3,7 @@ declare( strict_types=1 );
 /*
 Plugin Name: WordPress Opcache Cache Plugin
 Description: Opcache Object Cache plugin for WordPress.
-Version: 7.0.3
+Version: 7.0.4
 Author: Mat Lipe
 */
 
@@ -294,7 +294,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 
 		if ( $exp < time() ) {
 			$data = null;
-			$this->delete( $key, $group );
+			$this->delete( $id, $group );
 		}
 
 		if ( null !== $data ) {
