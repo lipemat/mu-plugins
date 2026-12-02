@@ -9,10 +9,14 @@ namespace Lipe\Mu\Cache;
  * Loaded manually by `object-cache/base.php` because the drop-in runs
  * before the Composer autoloader is registered.
  *
- * @version 2.2.0
+ * @version 2.3.0
  */
+
 /**
- * @phpstan-type STAT 'add'|'delete'|'delete_multi'|'external'|'get'|'get_multi'|'miss'|'set'|'set_multi'|'incr'|'decr'|'replace'|'slow-ops'
+ * @phpstan-type STAT ('add'|'delete'|'delete_multi'|'external'|'get'|
+ *                     'get_multi'|'miss'|'set'|'set_multi'|'incr'|
+ *                     'decr'|'replace'|'slow-ops'|COUNTER)
+ * @phpstan-type COUNTER 'backend_get'|'backend_get_multi'|'backend_set'|'nested_last_flushed'
  */
 abstract class Object_Cache_Base {
 	public const DEFAULT_GROUP = 'default';
@@ -48,13 +52,6 @@ abstract class Object_Cache_Base {
 	public array $cache = [];
 
 	/**
-	 * Runtime cache keys holding a miss rather than a stored `false`.
-	 *
-	 * @var array<string, true>
-	 */
-	protected array $missing = [];
-
-	/**
 	 * Count of how many times each operation was called.
 	 *
 	 * @phpstan-var array<STAT, int>
@@ -69,6 +66,13 @@ abstract class Object_Cache_Base {
 	 * @var array
 	 */
 	public array $stat_operations = [];
+
+	/**
+	 * Runtime cache keys holding a miss rather than a stored `false`.
+	 *
+	 * @var array<string, true>
+	 */
+	protected array $missing = [];
 
 	/**
 	 * @var string[] Holds a list of cache groups that are
@@ -286,9 +290,10 @@ abstract class Object_Cache_Base {
 	 * @return string
 	 */
 	final public function get_group_last_changed( string $group ): string {
+		$this->increment_backend_counter( 'nested_last_flushed' );
 		$last_changed = \WP_Object_Cache::instance()->get( self::FLUSH_KEY, $group );
 		if ( false === $last_changed ) {
-			$last_changed = microtime();
+			$last_changed = \microtime();
 			\WP_Object_Cache::instance()->set( self::FLUSH_KEY, $last_changed, $group );
 		}
 
@@ -330,7 +335,7 @@ abstract class Object_Cache_Base {
 		if ( ! isset( $this->stats[ $action ] ) ) {
 			$this->stats[ $action ] = 0;
 		}
-		++$this->stats[ $action ];
+		++ $this->stats[ $action ];
 
 		if ( 'miss' === $action ) {
 			++ $this->cache_misses;
@@ -343,9 +348,9 @@ abstract class Object_Cache_Base {
 		$this->size_total += $size;
 
 		if ( $elapsed > 0.005 ) {
-			++$this->stats['slow-ops'];
+			++ $this->stats['slow-ops'];
 			$backtrace = '';
-			if ( function_exists( 'wp_debug_backtrace_summary' ) ) {
+			if ( \function_exists( 'wp_debug_backtrace_summary' ) ) {
 				$backtrace = wp_debug_backtrace_summary( null, 0, true );
 			}
 			$this->stat_operations['slow-ops'][] = [ $action, (string) $id, $size, $elapsed, $group, $backtrace ];
@@ -359,6 +364,24 @@ abstract class Object_Cache_Base {
 
 
 	/**
+	 * Increment a round-trip counter if `WP_DEBUG` is enabled.
+	 *
+	 * The `external` counter tracks per key access but calls like get_multi()
+	 * may access multiple keys in a single round-trip. This counter tracks
+	 * the number of round-trips to the backend.
+	 *
+	 * @phpstan-param COUNTER $counter
+	 *
+	 * @param string          $counter
+	 */
+	final protected function increment_backend_counter( string $counter ): void {
+		if ( $this->wp_debug ) {
+			++ $this->stats[ $counter ];
+		}
+	}
+
+
+	/**
 	 * Reset the stats while bringing back the original keys.
 	 */
 	final public function reset_stats(): void {
@@ -368,19 +391,23 @@ abstract class Object_Cache_Base {
 		$this->size_total = 0;
 		$this->time_total = 0;
 		$this->stats = [
-			'add'          => 0,
-			'decr'         => 0,
-			'delete'       => 0,
-			'delete_multi' => 0,
-			'external'     => 0,
-			'get'          => 0,
-			'get_multi'    => 0,
-			'incr'         => 0,
-			'miss'         => 0,
-			'replace'      => 0,
-			'set'          => 0,
-			'set_multi'    => 0,
-			'slow-ops'     => 0,
+			'add'                 => 0,
+			'backend_get'         => 0,
+			'backend_get_multi'   => 0,
+			'backend_set'         => 0,
+			'decr'                => 0,
+			'delete'              => 0,
+			'delete_multi'        => 0,
+			'external'            => 0,
+			'get'                 => 0,
+			'get_multi'           => 0,
+			'incr'                => 0,
+			'miss'                => 0,
+			'nested_last_flushed' => 0,
+			'replace'             => 0,
+			'set'                 => 0,
+			'set_multi'           => 0,
+			'slow-ops'            => 0,
 		];
 	}
 
@@ -505,7 +532,7 @@ abstract class Object_Cache_Base {
 				}
 				$stat_key = "{$key}.{$group}";
 				if ( isset( $stats[ $type ][ $action ][ $stat_key ] ) ) {
-					++$stats[ $type ][ $action ][ $stat_key ]['count'];
+					++ $stats[ $type ][ $action ][ $stat_key ]['count'];
 					$stats[ $type ][ $action ][ $stat_key ]['size'] += $size;
 					$stats[ $type ][ $action ][ $stat_key ]['time'] += $time;
 				} else {

@@ -4,7 +4,7 @@ declare( strict_types=1 );
 /*
 Plugin Name: Memcached
 Description: MemcacheD backend for the WP Object Cache.
-Version: 9.2.2
+Version: 9.3.0
 Author: Mat Lipe
 
 As of version 6, this requires MemcacheD to be available and
@@ -296,6 +296,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 			$this->timer_start();
 			$value = $mc->get( $key );
 			$elapsed = $this->timer_stop();
+			$this->increment_backend_counter( 'backend_get' );
 			if ( - 1 === $value ) {
 				$value = false;
 			}
@@ -400,6 +401,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 			$this->timer_start();
 			$results = $mc->getMulti( \array_keys( $keys_to_get ), Memcached::GET_PRESERVE_ORDER );
 			$elapsed = $this->timer_stop();
+			$this->increment_backend_counter( 'backend_get_multi' );
 			if ( false !== $results ) {
 				foreach ( $results as $key => $value ) {
 					if ( null === $value ) {
@@ -516,6 +518,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 		$this->timer_start();
 		$result = $mc->set( $key, $data, $this->convert_expire_time( $expire ) );
 		$elapsed = $this->timer_stop();
+		$this->increment_backend_counter( 'backend_set' );
 
 		if ( false !== $result ) {
 			$this->update_stats( 'set', $group, $id, $elapsed, $data );
