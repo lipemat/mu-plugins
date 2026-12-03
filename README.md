@@ -33,12 +33,12 @@ already has these files loose in `mu-plugins`.
 
 The mu-plugin stub defines its constants before requiring `load.php`.
 
-| Constant                   | Purpose                                                       |
-|----------------------------|---------------------------------------------------------------|
-| `LIPE_MU_FORCE_ACTIVE`     | Plugins which are always active and cannot be deactivated.    |
-| `LIPE_MU_FORCE_DEBUG`      | Additional plugins forced active while `WP_DEBUG` is on.      |
-| `LIPE_MU_FORCE_DEACTIVATE` | Plugins which cannot be activated.                            |
-| `LIPE_MU_DISABLED_MODULES` | Module file names to skip, without the `.php` extension.      |
+| Constant                   | Purpose                                                    |
+|----------------------------|------------------------------------------------------------|
+| `LIPE_MU_FORCE_ACTIVE`     | Plugins which are always active and cannot be deactivated. |
+| `LIPE_MU_FORCE_DEBUG`      | Additional plugins forced active while `WP_DEBUG` is on.   |
+| `LIPE_MU_FORCE_DEACTIVATE` | Plugins which cannot be activated.                         |
+| `LIPE_MU_DISABLED_MODULES` | Module file names to skip, without the `.php` extension.   |
 
 Runtime overrides remain available through the `lipe/mu/force-plugin-activation/get-force-active` and
 `lipe/mu/force-plugin-activation/get-force-deactivate` filters.
@@ -98,6 +98,6 @@ runtime cache and are never written to disk. Extend the map to both allow a clas
 
 ## Requirements
 
-- PHP 8.4+
+- PHP 8.5+
 - WordPress 6.4+
 - `lipemat/wordpress-libs`

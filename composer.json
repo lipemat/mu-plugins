@@ -13,7 +13,7 @@
   ],
   "require": {
     "lipemat/wordpress-libs": ">=5.10.0 || dev-develop@dev",
-    "php": ">=8.4.0"
+    "php": ">=8.5.13"
   },
   "config": {
     "sort-packages": true
