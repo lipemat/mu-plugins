@@ -26,8 +26,8 @@ then `load.php`.
 | `stubs/mu-plugin-loader.php` | `wp-content/mu-plugins/lipe-mu-plugins.php` |
 | `stubs/object-cache.php`     | `wp-content/object-cache.php`               |
 
-The "Migrating an existing project" section of [AGENTS.md](AGENTS.md) walks through converting a project which
-already has these files loose in `mu-plugins`.
+[docs/migrating.md](docs/migrating.md) walks through converting a project which already has these files loose in
+`mu-plugins`.
 
 ## Configuration
 
