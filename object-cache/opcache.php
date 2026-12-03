@@ -3,7 +3,7 @@ declare( strict_types=1 );
 /*
 Plugin Name: WordPress Opcache Cache Plugin
 Description: Opcache Object Cache plugin for WordPress.
-Version: 7.2.0
+Version: 7.3.0
 Author: Mat Lipe
 */
 
@@ -269,7 +269,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 			$this->update_stats( 'get', $group, $id );
 			$found = false !== $this->cache[ $key ] || ! isset( $this->missing[ $key ] );
 
-			if ( is_object( $this->cache[ $key ] ) ) {
+			if ( \is_object( $this->cache[ $key ] ) ) {
 				return clone $this->cache[ $key ];
 			}
 
@@ -317,7 +317,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 	 *
 	 * @return string|false The stored value, or `false` when missing or expired.
 	 */
-	protected function fetch_last_flushed( string $group ): string|false {
+	public function fetch_group_last_flushed( string $group ): string|false {
 		$file = $this->file_path( $this->key( self::FLUSH_KEY, $group ) );
 		if ( ! \file_exists( $file ) ) {
 			return false;

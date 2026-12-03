@@ -11,7 +11,7 @@ As of version 6, this requires MemcacheD to be available and
 does not support Memcache.
 */
 
-use Lipe\Mu\Cache\LastFlushedBatch;
+use Lipe\Mu\Cache\GroupsBatchLastFlushed;
 use Lipe\Mu\Cache\Object_Cache_Base;
 use Lipe\Mu\Cache\ObjectCache;
 
@@ -24,7 +24,7 @@ if ( ! \defined( 'WP_OBJECT_CACHE_COMPRESS' ) ) {
 	\define( 'WP_OBJECT_CACHE_COMPRESS', false );
 }
 
-final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache, LastFlushedBatch {
+final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache, GroupsBatchLastFlushed {
 	public const string DEFAULT_GROUP = 'default';
 
 	/**
@@ -121,7 +121,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache, La
 	 *
 	 * @return string|false The stored value, or `false` when missing.
 	 */
-	protected function fetch_last_flushed( string $group ): string|false {
+	public function fetch_group_last_flushed( string $group ): string|false {
 		$key = $this->key( self::FLUSH_KEY, $group );
 		$this->timer_start();
 		$value = $this->get_mc( $group )->get( $key );
@@ -139,7 +139,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache, La
 	 *
 	 * @return array<array-key, string|false> Value by group, `false` when missing.
 	 */
-	public function fetch_last_flushed_multiple( array $groups ): array {
+	public function fetch_group_last_flushed_multiple( array $groups ): array {
 		$buckets = [];
 		$keys = [];
 		foreach ( $groups as $group ) {

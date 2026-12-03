@@ -1,6 +1,7 @@
 <?php
 declare( strict_types=1 );
 
+use Lipe\Mu\Cache\Groups;
 use PHPUnit\Framework\Attributes\CoversClass;
 
 /**
@@ -11,7 +12,7 @@ final class Cache_Last_Flushed_Memo_Test extends \Object_Cache_TestCase {
 	private const string GROUP         = 'unit-tests';
 	private const string RUNTIME_GROUP = 'unit-tests-runtime';
 	private const string OTHER_GROUP   = 'unit-tests-other';
-	private const string FLUSH_KEY     = 'last_flushed';
+	private const string FLUSH_KEY     = Groups::FLUSH_KEY;
 
 
 	public function test_key_keeps_last_flushed_changed_by_other_request(): void {
@@ -110,7 +111,7 @@ final class Cache_Last_Flushed_Memo_Test extends \Object_Cache_TestCase {
 
 	public function test_key_of_non_persistent_group_uses_last_flushed_set_in_request(): void {
 		$this->object_cache->add_non_persistent_groups( self::RUNTIME_GROUP );
-		$this->object_cache->set( self::FLUSH_KEY, '0.5 1700000000', self::RUNTIME_GROUP );
+		$this->object_cache->set( self::FLUSH_KEY, '0.51700000000', self::RUNTIME_GROUP );
 
 		$key = $this->object_cache->key( 'item', self::RUNTIME_GROUP );
 
@@ -135,6 +136,26 @@ final class Cache_Last_Flushed_Memo_Test extends \Object_Cache_TestCase {
 		$this->object_cache->flush_runtime();
 
 		$this->assertNotSame( $before, $this->object_cache->key( 'item', self::RUNTIME_GROUP ) );
+	}
+
+
+	public function test_flush_group_stores_last_flushed_without_whitespace(): void {
+		$this->object_cache->flush_group( self::GROUP );
+
+		$stored = self::other_request()->get( self::FLUSH_KEY, self::GROUP );
+
+		self::assertIsString( $stored );
+		self::assertDoesNotMatchRegularExpression( '/\s/', $stored );
+	}
+
+
+	public function test_first_use_stores_last_flushed_without_whitespace(): void {
+		$this->object_cache->key( 'item', self::GROUP );
+
+		$stored = self::other_request()->get( self::FLUSH_KEY, self::GROUP );
+
+		self::assertIsString( $stored );
+		self::assertDoesNotMatchRegularExpression( '/\s/', $stored );
 	}
 
 

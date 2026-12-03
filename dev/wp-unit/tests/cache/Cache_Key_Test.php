@@ -1,6 +1,7 @@
 <?php
 declare( strict_types=1 );
 
+use Lipe\Mu\Cache\Groups;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 
@@ -11,8 +12,8 @@ use PHPUnit\Framework\Attributes\DataProvider;
 final class Cache_Key_Test extends \Object_Cache_TestCase {
 	private const string GROUP        = 'unit-tests';
 	private const string GLOBAL_GROUP = 'unit-tests-global';
-	private const string LAST_FLUSHED = '0.25000000 1700000000';
-	private const string FLUSH_KEY    = 'last_flushed';
+	private const string LAST_FLUSHED = '0.250000001700000000';
+	private const string FLUSH_KEY    = Groups::FLUSH_KEY;
 
 
 	public function test_key_blog_group_uses_blog_prefix(): void {
@@ -47,7 +48,7 @@ final class Cache_Key_Test extends \Object_Cache_TestCase {
 		$this->seed_last_flushed( self::GROUP, self::LAST_FLUSHED );
 		$this->object_cache->key( 'item', self::GROUP );
 		$this->object_cache->switch_to_blog( 7 );
-		$this->seed_last_flushed( self::GROUP, '0.75000000 1700000007' );
+		$this->seed_last_flushed( self::GROUP, '0.750000001700000007' );
 
 		$key = $this->object_cache->key( 'item', self::GROUP );
 
@@ -59,7 +60,7 @@ final class Cache_Key_Test extends \Object_Cache_TestCase {
 		$this->seed_last_flushed( self::GROUP, self::LAST_FLUSHED );
 		$this->object_cache->key( 'item', self::GROUP );
 		$this->object_cache->switch_to_blog( 7 );
-		$this->seed_last_flushed( self::GROUP, '0.75000000 1700000007' );
+		$this->seed_last_flushed( self::GROUP, '0.750000001700000007' );
 		$this->object_cache->key( 'item', self::GROUP );
 
 		$this->object_cache->switch_to_blog( get_current_blog_id() );
@@ -85,7 +86,7 @@ final class Cache_Key_Test extends \Object_Cache_TestCase {
 
 		$key = $this->object_cache->key( self::FLUSH_KEY, self::GROUP );
 
-		$this->assertSame( 'unit-tests:last_flushed:' . get_current_blog_id() . ':' . WP_CACHE_KEY_SALT, $key );
+		$this->assertSame( 'unit-tests:group_last_flushed:' . get_current_blog_id() . ':' . WP_CACHE_KEY_SALT, $key );
 	}
 
 
@@ -94,7 +95,7 @@ final class Cache_Key_Test extends \Object_Cache_TestCase {
 
 		$key = $this->object_cache->key( self::FLUSH_KEY, self::GLOBAL_GROUP );
 
-		$this->assertSame( 'unit-tests-global:last_flushed:global:' . WP_CACHE_KEY_SALT, $key );
+		$this->assertSame( 'unit-tests-global:group_last_flushed:global:' . WP_CACHE_KEY_SALT, $key );
 	}
 
 

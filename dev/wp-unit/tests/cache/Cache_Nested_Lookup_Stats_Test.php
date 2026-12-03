@@ -1,6 +1,7 @@
 <?php
 declare( strict_types=1 );
 
+use Lipe\Mu\Cache\Groups;
 use Lipe\WP_Unit\Utils\PrivateAccess;
 use PHPUnit\Framework\Attributes\CoversClass;
 
@@ -11,7 +12,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 final class Cache_Nested_Lookup_Stats_Test extends \Object_Cache_TestCase {
 	private const string GROUP       = 'unit-tests';
 	private const string OTHER_GROUP = 'unit-tests-other';
-	private const string FLUSH_KEY   = 'last_flushed';
+	private const string FLUSH_KEY   = Groups::FLUSH_KEY;
 
 
 	public function test_key_skips_nested_last_flushed_lookup(): void {

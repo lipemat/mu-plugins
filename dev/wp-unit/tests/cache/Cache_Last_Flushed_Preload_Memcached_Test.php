@@ -1,6 +1,7 @@
 <?php
 declare( strict_types=1 );
 
+use Lipe\Mu\Cache\Groups;
 use PHPUnit\Framework\Attributes\CoversClass;
 
 /**
@@ -11,9 +12,8 @@ final class Cache_Last_Flushed_Preload_Memcached_Test extends \Object_Cache_Test
 	private const string GLOBAL_GROUP       = 'unit-tests-global';
 	private const string OTHER_GLOBAL_GROUP = 'unit-tests-global-other';
 	private const string UNLISTED_GROUP     = 'unit-tests';
-	private const string FLUSH_KEY          = 'last_flushed';
-	private const string STORED_FLUSH       = '0.5 1700000000';
-	private const string STRIPPED_FLUSH     = '0.51700000000';
+	private const string FLUSH_KEY          = Groups::FLUSH_KEY;
+	private const string STORED_FLUSH       = '0.51700000000';
 
 
 	public function set_up(): void {
@@ -61,7 +61,7 @@ final class Cache_Last_Flushed_Preload_Memcached_Test extends \Object_Cache_Test
 
 		$key = $this->object_cache->key( 'item', 'posts' );
 
-		$this->assertSame( 'posts:item:' . get_current_blog_id() . ':' . self::STRIPPED_FLUSH . ':' . WP_CACHE_KEY_SALT, $key );
+		$this->assertSame( 'posts:item:' . get_current_blog_id() . ':' . self::STORED_FLUSH . ':' . WP_CACHE_KEY_SALT, $key );
 	}
 
 
@@ -73,7 +73,7 @@ final class Cache_Last_Flushed_Preload_Memcached_Test extends \Object_Cache_Test
 
 		$key = $this->object_cache->key( 'item', self::GLOBAL_GROUP );
 
-		$this->assertSame( self::GLOBAL_GROUP . ':item:global:' . self::STRIPPED_FLUSH . ':' . WP_CACHE_KEY_SALT, $key );
+		$this->assertSame( self::GLOBAL_GROUP . ':item:global:' . self::STORED_FLUSH . ':' . WP_CACHE_KEY_SALT, $key );
 	}
 
 
@@ -114,7 +114,7 @@ final class Cache_Last_Flushed_Preload_Memcached_Test extends \Object_Cache_Test
 
 		$key = $this->object_cache->key( 'item', self::UNLISTED_GROUP );
 
-		$this->assertSame( self::UNLISTED_GROUP . ':item:' . get_current_blog_id() . ':' . self::STRIPPED_FLUSH . ':' . WP_CACHE_KEY_SALT, $key );
+		$this->assertSame( self::UNLISTED_GROUP . ':item:' . get_current_blog_id() . ':' . self::STORED_FLUSH . ':' . WP_CACHE_KEY_SALT, $key );
 	}
 
 
@@ -124,7 +124,7 @@ final class Cache_Last_Flushed_Preload_Memcached_Test extends \Object_Cache_Test
 
 		$key = $this->object_cache->key( 'item', 'posts' );
 
-		$this->assertStringNotContainsString( self::STRIPPED_FLUSH, $key );
+		$this->assertStringNotContainsString( self::STORED_FLUSH, $key );
 	}
 
 
@@ -137,7 +137,7 @@ final class Cache_Last_Flushed_Preload_Memcached_Test extends \Object_Cache_Test
 
 		$key = $this->object_cache->key( 'item', self::GLOBAL_GROUP );
 
-		$this->assertStringNotContainsString( self::STRIPPED_FLUSH, $key );
+		$this->assertStringNotContainsString( self::STORED_FLUSH, $key );
 	}
 
 
@@ -190,7 +190,7 @@ final class Cache_Last_Flushed_Preload_Memcached_Test extends \Object_Cache_Test
 
 		$key = $this->object_cache->key( 'item', 'posts' );
 
-		$this->assertSame( 'posts:item:' . get_current_blog_id() . ':' . self::STRIPPED_FLUSH . ':' . WP_CACHE_KEY_SALT, $key );
+		$this->assertSame( 'posts:item:' . get_current_blog_id() . ':' . self::STORED_FLUSH . ':' . WP_CACHE_KEY_SALT, $key );
 	}
 
 
@@ -225,11 +225,11 @@ final class Cache_Last_Flushed_Preload_Memcached_Test extends \Object_Cache_Test
 
 
 	/**
-	 * Whitespace-free `last_flushed` value in the backend, as another request reads it.
+	 * `last_flushed` value in the backend, as another request reads it.
 	 */
 	private static function stored_flush( string $group ): string|false {
 		$value = self::other_request()->get( self::FLUSH_KEY, $group );
-		return \is_string( $value ) ? \str_replace( ' ', '', $value ) : false;
+		return \is_string( $value ) ? $value : false;
 	}
 
 

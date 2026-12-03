@@ -23,32 +23,13 @@ abstract class Object_Cache_Base {
 
 	/**
 	 * Key used to store the last time a group was flushed.
-	 *
-	 * @notice NOT the same as the `last_changed` value used in WordPress core!
 	 */
-	protected const string FLUSH_KEY = 'last_flushed';
+	protected const string FLUSH_KEY = Groups::FLUSH_KEY;
 
 	/**
 	 * Whitespace removed from cache keys: the ASCII set `\s` matches.
 	 */
 	private const string WHITESPACE = " \t\n\v\f\r";
-
-	/**
-	 * Core blog groups whose `last_flushed` is preloaded, from profiling a warm home page.
-	 */
-	private const array PRELOAD_BLOG_GROUPS = [
-		'category_relationships',
-		'default',
-		'options',
-		'post-queries',
-		'post_format_relationships',
-		'post_meta',
-		'post_tag_relationships',
-		'posts',
-		'term-queries',
-		'terms',
-		'transient',
-	];
 
 	/**
 	 * Default expiration when `0` is passed as items not
@@ -95,6 +76,20 @@ abstract class Object_Cache_Base {
 	public array $stat_operations = [];
 
 	/**
+	 * Groups shared across all sites in a multisite installation.
+	 *
+	 * @var array<array-key, true>
+	 */
+	protected(set) array $global_groups = [];
+
+	/**
+	 * Groups which do not have a persistent cache.
+	 *
+	 * @var array<array-key, true>
+	 */
+	protected(set) array $no_cache_groups = [];
+
+	/**
 	 * Runtime cache keys holding a miss rather than a stored `false`.
 	 *
 	 * @var array<string, true>
@@ -102,40 +97,11 @@ abstract class Object_Cache_Base {
 	protected array $missing = [];
 
 	/**
-	 * Whitespace-stripped `last_flushed` value for this request,
-	 * keyed by `"{prefix}:{group}"`.
+	 * `last_flushed` values by prefix.
 	 *
-	 * @var array<string, string>
+	 * @var array<array-key, Groups>
 	 */
-	protected array $last_flushed = [];
-
-	/**
-	 * `last_flushed` memo keys a preload found no stored value for.
-	 *
-	 * @var array<string, true>
-	 */
-	protected array $preload_misses = [];
-
-	/**
-	 * Prefixes whose `last_flushed` keys were preloaded this request.
-	 *
-	 * @var array<array-key, true>
-	 */
-	protected array $preloaded_prefixes = [];
-
-	/**
-	 * Groups shared across all sites in a multisite installation.
-	 *
-	 * @var array<array-key, true>
-	 */
-	protected array $global_groups = [];
-
-	/**
-	 * Groups which do not have a persistent cache.
-	 *
-	 * @var array<array-key, true>
-	 */
-	protected array $no_cache_groups = [];
+	protected array $groups = [];
 
 	/**
 	 * This only differs if running a multi-site installations.
@@ -185,8 +151,7 @@ abstract class Object_Cache_Base {
 	 */
 	public function __construct() {
 		global $blog_id, $table_prefix;
-		$this->global_prefix =
-			( is_multisite() || ( defined( 'CUSTOM_USER_TABLE' ) && defined( 'CUSTOM_USER_META_TABLE' ) ) ) ? 'global' : $table_prefix;
+		$this->global_prefix = ( is_multisite() || ( \defined( 'CUSTOM_USER_TABLE' ) && \defined( 'CUSTOM_USER_META_TABLE' ) ) ) ? 'global' : $table_prefix;
 		$this->blog_prefix = is_multisite() ? $blog_id : $table_prefix;
 		$this->key_salt = $this->strip_whitespace( WP_CACHE_KEY_SALT );
 		$this->reset_stats();
@@ -207,7 +172,7 @@ abstract class Object_Cache_Base {
 	 *
 	 * @return string|false The stored value, or `false` when missing.
 	 */
-	abstract protected function fetch_last_flushed( string $group ): string|false;
+	abstract public function fetch_group_last_flushed( string $group ): string|false;
 
 
 	/**
@@ -289,7 +254,7 @@ abstract class Object_Cache_Base {
 			return "{$name}:{$prefix}:{$this->key_salt}";
 		}
 
-		return "{$name}:{$prefix}:{$this->get_last_flushed( $prefix, $group )}:{$this->key_salt}";
+		return "{$name}:{$prefix}:{$this->get_groups( $prefix )->get_last_flushed( $group )}:{$this->key_salt}";
 	}
 
 
@@ -303,10 +268,7 @@ abstract class Object_Cache_Base {
 	final public function flush_group( string $group = 'default' ): bool {
 		$group = $this->normalize_group( $group );
 
-		$last_flushed_key = $this->get_memo_key( $this->get_prefix( $group ), $group );
-		unset( $this->last_flushed[ $last_flushed_key ], $this->preload_misses[ $last_flushed_key ] );
-
-		return $this->set( static::FLUSH_KEY, \microtime(), $group );
+		return $this->get_groups( $this->get_prefix( $group ) )->flush( $group );
 	}
 
 
@@ -318,9 +280,7 @@ abstract class Object_Cache_Base {
 	final public function flush_runtime(): bool {
 		$this->cache = [];
 		$this->missing = [];
-		$this->last_flushed = [];
-		$this->preload_misses = [];
-		$this->preloaded_prefixes = [];
+		$this->groups = [];
 		$this->reset_stats();
 		return true;
 	}
@@ -350,82 +310,14 @@ abstract class Object_Cache_Base {
 
 
 	/**
-	 * Get a group's memoized `last_flushed` value, reading it on first use.
-	 *
-	 * @param string|int $prefix - Prefix of the group.
-	 * @param string     $group  - Where the cache contents are grouped.
-	 *
-	 * @return string
-	 */
-	private function get_last_flushed( string|int $prefix, string $group ): string {
-		$memo_key = $this->get_memo_key( $prefix, $group );
-		if ( isset( $this->last_flushed[ $memo_key ] ) ) {
-			return $this->last_flushed[ $memo_key ];
-		}
-		if ( ! isset( $this->preloaded_prefixes[ $prefix ] ) ) {
-			$this->preload_last_flushed( $prefix );
-			return $this->get_last_flushed( $prefix, $group );
-		}
-
-		$last_changed = $this->cache[ $this->key( self::FLUSH_KEY, $group ) ] ?? false;
-		if ( ! \is_string( $last_changed ) && ! isset( $this->preload_misses[ $memo_key ] ) && ! isset( $this->no_cache_groups[ $group ] ) ) {
-			$last_changed = $this->fetch_last_flushed( $group );
-		}
-		if ( ! \is_string( $last_changed ) ) {
-			$last_changed = \microtime();
-			$this->set( self::FLUSH_KEY, $last_changed, $group );
-		}
-
-		$this->last_flushed[ $memo_key ] = $this->strip_whitespace( $last_changed );
-		return $this->last_flushed[ $memo_key ];
-	}
-
-
-	/**
-	 * Memoize every known persistent group's `last_flushed` for a prefix in one batch.
-	 *
-	 * @param string|int $prefix - Prefix of the groups.
-	 */
-	private function preload_last_flushed( string|int $prefix ): void {
-		$this->preloaded_prefixes[ $prefix ] = true;
-		if ( $this instanceof LastFlushedBatch ) {
-			$values = $this->fetch_last_flushed_multiple( $this->get_preload_groups( $prefix ) );
-			foreach ( $values as $group => $value ) {
-				$memo_key = $this->get_memo_key( $prefix, (string) $group );
-				if ( \is_string( $value ) ) {
-					$this->last_flushed[ $memo_key ] = $this->strip_whitespace( $value );
-				} else {
-					$this->preload_misses[ $memo_key ] = true;
-				}
-			}
-		}
-	}
-
-
-	/**
-	 * Known persistent groups sharing a prefix: the global groups and core blog groups.
-	 *
-	 * @param string|int $prefix - Prefix of the groups.
-	 *
-	 * @return string[]
-	 */
-	private function get_preload_groups( string|int $prefix ): array {
-		$known = \array_map( \strval( ... ), \array_keys( $this->global_groups ) );
-		$groups = \array_filter( \array_unique( [ ...$known, ...self::PRELOAD_BLOG_GROUPS ] ), function( string $group ) use ( $prefix ): bool {
-			return ! isset( $this->no_cache_groups[ $group ] ) && $prefix === $this->get_prefix( $group );
-		} );
-		return \array_values( $groups );
-	}
-
-
-	/**
 	 * Prefix keeping blog specific groups apart.
 	 *
 	 * @param string $group - Where the cache contents are grouped.
 	 *
 	 * @return string|int
 	 */
-	private function get_prefix( string $group ): string|int {
+	final public function get_prefix( string $group ): string|int {
+		$group = $this->normalize_group( $group );
 		if ( isset( $this->global_groups[ $group ] ) ) {
 			return $this->global_prefix;
 		}
@@ -434,15 +326,15 @@ abstract class Object_Cache_Base {
 
 
 	/**
-	 * Key of a group's entry in the `last_flushed` memo.
+	 * Groups flushing support for this prefix.
 	 *
-	 * @param string|int $prefix - Prefix of the group.
-	 * @param string     $group  - Where the cache contents are grouped.
+	 * @param string|int $prefix - Prefix shared by the groups.
 	 *
-	 * @return string
+	 * @return Groups
 	 */
-	private function get_memo_key( string|int $prefix, string $group ): string {
-		return "{$prefix}:{$group}";
+	private function get_groups( string|int $prefix ): Groups {
+		$this->groups[ $prefix ] ??= Groups::factory( $this, $prefix );
+		return $this->groups[ $prefix ];
 	}
 
 
@@ -465,7 +357,7 @@ abstract class Object_Cache_Base {
 	 *
 	 * @return string
 	 */
-	private function strip_whitespace( string $value ): string {
+	final public function strip_whitespace( string $value ): string {
 		return \str_replace( \str_split( self::WHITESPACE ), '', $value );
 	}
 

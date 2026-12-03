@@ -8,7 +8,7 @@ namespace Lipe\Mu\Cache;
  *
  * @version 1.0.0
  */
-interface LastFlushedBatch {
+interface GroupsBatchLastFlushed {
 	/**
 	 * Read several groups' `last_flushed` values from the backend in one batch.
 	 *
@@ -18,5 +18,5 @@ interface LastFlushedBatch {
 	 *
 	 * @return array<array-key, string|false> Value by group, `false` when missing.
 	 */
-	public function fetch_last_flushed_multiple( array $groups ): array;
+	public function fetch_group_last_flushed_multiple( array $groups ): array;
 }

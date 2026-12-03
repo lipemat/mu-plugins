@@ -15,11 +15,11 @@ declare( strict_types=1 );
  *
  * @see     stubs/object-cache.php
  *
- * @version 8.2.0
+ * @version 8.2.1
  */
 
 // Stop direct access
-if ( ! defined( 'ABSPATH' ) ) {
+if ( ! \defined( 'ABSPATH' ) ) {
 	exit;
 }
 
@@ -30,12 +30,13 @@ if ( ! defined( 'ABSPATH' ) ) {
  * @notice The `DB_NAME` fallback is guessable. Define `WP_CACHE_KEY_SALT` as a
  *        secret random string in `wp-config.php` on any shared cache server.
  */
-if ( ! defined( 'WP_CACHE_KEY_SALT' ) ) {
-	define( 'WP_CACHE_KEY_SALT', DB_NAME );
+if ( ! \defined( 'WP_CACHE_KEY_SALT' ) ) {
+	\define( 'WP_CACHE_KEY_SALT', DB_NAME );
 }
 
 require_once __DIR__ . '/../src/Cache/ObjectCache.php';
-require_once __DIR__ . '/../src/Cache/LastFlushedBatch.php';
+require_once __DIR__ . '/../src/Cache/GroupsBatchLastFlushed.php';
+require_once __DIR__ . '/../src/Cache/Groups.php';
 require_once __DIR__ . '/../src/Cache/Object_Cache_Base.php';
 
 /**
@@ -289,7 +290,6 @@ function wp_cache_supports( string $feature ): bool {
 		'flush_group',
 	], true );
 }
-
 
 // For specifying a handler.
 if ( \defined( 'OBJECT_CACHE_HANDLER' ) ) {
