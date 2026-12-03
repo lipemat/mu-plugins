@@ -15,7 +15,7 @@ declare( strict_types=1 );
  *
  * @see     stubs/object-cache.php
  *
- * @version 8.1.0
+ * @version 8.2.0
  */
 
 // Stop direct access
@@ -35,6 +35,7 @@ if ( ! defined( 'WP_CACHE_KEY_SALT' ) ) {
 }
 
 require_once __DIR__ . '/../src/Cache/ObjectCache.php';
+require_once __DIR__ . '/../src/Cache/LastFlushedBatch.php';
 require_once __DIR__ . '/../src/Cache/Object_Cache_Base.php';
 
 /**

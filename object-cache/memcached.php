@@ -4,13 +4,14 @@ declare( strict_types=1 );
 /*
 Plugin Name: Memcached
 Description: MemcacheD backend for the WP Object Cache.
-Version: 9.5.0
+Version: 9.6.0
 Author: Mat Lipe
 
 As of version 6, this requires MemcacheD to be available and
 does not support Memcache.
 */
 
+use Lipe\Mu\Cache\LastFlushedBatch;
 use Lipe\Mu\Cache\Object_Cache_Base;
 use Lipe\Mu\Cache\ObjectCache;
 
@@ -23,7 +24,7 @@ if ( ! \defined( 'WP_OBJECT_CACHE_COMPRESS' ) ) {
 	\define( 'WP_OBJECT_CACHE_COMPRESS', false );
 }
 
-final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
+final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache, LastFlushedBatch {
 	public const string DEFAULT_GROUP = 'default';
 
 	/**
@@ -128,6 +129,40 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 		$this->increment_backend_counter( 'backend_get' );
 
 		return \is_string( $value ) ? $value : false;
+	}
+
+
+	/**
+	 * Read several groups' `last_flushed` values with one `getMulti` per server bucket.
+	 *
+	 * @param string[] $groups - Persistent groups sharing the current prefix.
+	 *
+	 * @return array<array-key, string|false> Value by group, `false` when missing.
+	 */
+	public function fetch_last_flushed_multiple( array $groups ): array {
+		$buckets = [];
+		$keys = [];
+		foreach ( $groups as $group ) {
+			$mc = $this->get_mc( $group );
+			$bucket = \spl_object_id( $mc );
+			$buckets[ $bucket ] = $mc;
+			$keys[ $bucket ][ $this->key( self::FLUSH_KEY, $group ) ] = $group;
+		}
+
+		$values = [];
+		foreach ( $buckets as $bucket => $mc ) {
+			$this->timer_start();
+			$results = $mc->getMulti( \array_keys( $keys[ $bucket ] ) );
+			$this->timer_stop();
+			$this->increment_backend_counter( 'backend_get_multi' );
+			if ( ! \is_array( $results ) ) {
+				continue;
+			}
+			foreach ( $keys[ $bucket ] as $key => $group ) {
+				$values[ $group ] = \is_string( $results[ $key ] ?? null ) ? $results[ $key ] : false;
+			}
+		}
+		return $values;
 	}
 
 

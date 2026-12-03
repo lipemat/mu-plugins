@@ -35,7 +35,8 @@ would run it outside WordPress, from this package's own phpunit and phpstan boot
 - `dev/stubs/stubs.php` — symbols phpstan cannot discover on its own, reached through `scanFiles` and never loaded at
   runtime. `load.php` is analysed, but phpstan only picks up a `define()` whose value is a constant expression, so a
   computed constant used from another file is declared here.
-- `src/Cache/` — the `ObjectCache` interface and the `Object_Cache_Base` shared implementation.
+- `src/Cache/` — the `ObjectCache` interface, the `Object_Cache_Base` shared implementation, and `LastFlushedBatch`
+  for handlers which preload every `last_flushed` key of a prefix in one round trip.
 - `css/` — Sass sources beside their committed `.css` and `.css.map` output. No build step runs on install, so a
   changed `.scss` means running `yarn dist-sass` and committing the result. The sources and the Node tooling are
   `export-ignore`d, so only the compiled files reach `vendor/`. `css/login.css` is enqueued by the `login-page`

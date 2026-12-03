@@ -9,7 +9,7 @@ namespace Lipe\Mu\Cache;
  * Loaded manually by `object-cache/base.php` because the drop-in runs
  * before the Composer autoloader is registered.
  *
- * @version 2.5.0
+ * @version 2.6.0
  */
 
 /**
@@ -32,6 +32,23 @@ abstract class Object_Cache_Base {
 	 * Whitespace removed from cache keys: the ASCII set `\s` matches.
 	 */
 	private const string WHITESPACE = " \t\n\v\f\r";
+
+	/**
+	 * Core blog groups whose `last_flushed` is preloaded, from profiling a warm home page.
+	 */
+	private const array PRELOAD_BLOG_GROUPS = [
+		'category_relationships',
+		'default',
+		'options',
+		'post-queries',
+		'post_format_relationships',
+		'post_meta',
+		'post_tag_relationships',
+		'posts',
+		'term-queries',
+		'terms',
+		'transient',
+	];
 
 	/**
 	 * Default expiration when `0` is passed as items not
@@ -91,6 +108,20 @@ abstract class Object_Cache_Base {
 	 * @var array<string, string>
 	 */
 	protected array $last_flushed = [];
+
+	/**
+	 * `last_flushed` memo keys a preload found no stored value for.
+	 *
+	 * @var array<string, true>
+	 */
+	protected array $preload_misses = [];
+
+	/**
+	 * Prefixes whose `last_flushed` keys were preloaded this request.
+	 *
+	 * @var array<array-key, true>
+	 */
+	protected array $preloaded_prefixes = [];
 
 	/**
 	 * Groups shared across all sites in a multisite installation.
@@ -273,7 +304,7 @@ abstract class Object_Cache_Base {
 		$group = $this->normalize_group( $group );
 
 		$last_flushed_key = $this->get_memo_key( $this->get_prefix( $group ), $group );
-		unset( $this->last_flushed[ $last_flushed_key ] );
+		unset( $this->last_flushed[ $last_flushed_key ], $this->preload_misses[ $last_flushed_key ] );
 
 		return $this->set( static::FLUSH_KEY, \microtime(), $group );
 	}
@@ -288,6 +319,8 @@ abstract class Object_Cache_Base {
 		$this->cache = [];
 		$this->missing = [];
 		$this->last_flushed = [];
+		$this->preload_misses = [];
+		$this->preloaded_prefixes = [];
 		$this->reset_stats();
 		return true;
 	}
@@ -329,9 +362,13 @@ abstract class Object_Cache_Base {
 		if ( isset( $this->last_flushed[ $memo_key ] ) ) {
 			return $this->last_flushed[ $memo_key ];
 		}
+		if ( ! isset( $this->preloaded_prefixes[ $prefix ] ) ) {
+			$this->preload_last_flushed( $prefix );
+			return $this->get_last_flushed( $prefix, $group );
+		}
 
 		$last_changed = $this->cache[ $this->key( self::FLUSH_KEY, $group ) ] ?? false;
-		if ( ! \is_string( $last_changed ) && ! isset( $this->no_cache_groups[ $group ] ) ) {
+		if ( ! \is_string( $last_changed ) && ! isset( $this->preload_misses[ $memo_key ] ) && ! isset( $this->no_cache_groups[ $group ] ) ) {
 			$last_changed = $this->fetch_last_flushed( $group );
 		}
 		if ( ! \is_string( $last_changed ) ) {
@@ -341,6 +378,43 @@ abstract class Object_Cache_Base {
 
 		$this->last_flushed[ $memo_key ] = $this->strip_whitespace( $last_changed );
 		return $this->last_flushed[ $memo_key ];
+	}
+
+
+	/**
+	 * Memoize every known persistent group's `last_flushed` for a prefix in one batch.
+	 *
+	 * @param string|int $prefix - Prefix of the groups.
+	 */
+	private function preload_last_flushed( string|int $prefix ): void {
+		$this->preloaded_prefixes[ $prefix ] = true;
+		if ( $this instanceof LastFlushedBatch ) {
+			$values = $this->fetch_last_flushed_multiple( $this->get_preload_groups( $prefix ) );
+			foreach ( $values as $group => $value ) {
+				$memo_key = $this->get_memo_key( $prefix, (string) $group );
+				if ( \is_string( $value ) ) {
+					$this->last_flushed[ $memo_key ] = $this->strip_whitespace( $value );
+				} else {
+					$this->preload_misses[ $memo_key ] = true;
+				}
+			}
+		}
+	}
+
+
+	/**
+	 * Known persistent groups sharing a prefix: the global groups and core blog groups.
+	 *
+	 * @param string|int $prefix - Prefix of the groups.
+	 *
+	 * @return string[]
+	 */
+	private function get_preload_groups( string|int $prefix ): array {
+		$known = \array_map( \strval( ... ), \array_keys( $this->global_groups ) );
+		$groups = \array_filter( \array_unique( [ ...$known, ...self::PRELOAD_BLOG_GROUPS ] ), function( string $group ) use ( $prefix ): bool {
+			return ! isset( $this->no_cache_groups[ $group ] ) && $prefix === $this->get_prefix( $group );
+		} );
+		return \array_values( $groups );
 	}
 
 
