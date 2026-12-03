@@ -2,6 +2,7 @@
 declare( strict_types=1 );
 
 use Lipe\Mu\Cache\Groups;
+use Lipe\Mu\Cache\Stats;
 use Lipe\WP_Unit\Utils\PrivateAccess;
 use PHPUnit\Framework\Attributes\CoversClass;
 
@@ -47,7 +48,7 @@ final class Cache_Nested_Lookup_Stats_Test extends \Object_Cache_TestCase {
 
 	public function test_get_of_flush_key_without_wp_debug_skips_nested_lookup_count(): void {
 		// The same call counts with `WP_DEBUG` on; see `test_get_of_flush_key_counts_nested_lookup`.
-		PrivateAccess::in()->set_private_property( $this->object_cache, 'wp_debug', false );
+		PrivateAccess::in()->set_private_property( $this->object_cache, 'statistics', Stats::factory( false ) );
 
 		$this->object_cache->get( self::FLUSH_KEY, self::GROUP );
 

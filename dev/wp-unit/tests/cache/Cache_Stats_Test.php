@@ -3,6 +3,8 @@ declare( strict_types=1 );
 
 namespace Lipe\Mu\Cache;
 
+use Lipe\WP_Unit\Utils\PrivateAccess;
+
 /**
  * @author Mat Lipe
  * @since  November 2023
@@ -159,16 +161,33 @@ class Cache_Stats_Test extends \Object_Cache_TestCase {
 		$this->assertTrue( WP_DEBUG );
 		$cache = $this->object_cache;
 
-		set_private_property( $this->object_cache, 'wp_debug', false );
-		call_private_method( $this->object_cache, 'timer_start' );
-		$this->assertEquals( 0, get_private_property( $cache, 'time_start' ) );
-		$this->assertEquals( 0, call_private_method( $cache, 'timer_stop' ) );
+		$statistics = Stats::factory( false );
+		PrivateAccess::in()->set_private_property( $cache, 'statistics', $statistics );
+		$statistics->timer_start();
+		$this->assertEquals( 0, PrivateAccess::in()->get_private_property( $statistics, 'time_start' ) );
+		$this->assertEquals( 0, $statistics->timer_stop() );
 
 		wp_cache_add( 'test', 'nothing' );
 		$stats = $cache->get_stats();
 		$this->assertEquals( 0, $stats['totals']['query_time'] );
 		$this->assertEquals( 0, $stats['totals']['size'] );
 		$this->assertEquals( 0, $stats['operation_counts']['add'] );
+	}
+
+
+	public function test_object_vars_expose_hits_misses_and_counts_to_query_monitor(): void {
+		$this->object_cache->set( 'stored', 'value' );
+		$this->object_cache->cache = [];
+		$this->object_cache->get( 'stored' );
+		$this->object_cache->get( 'never-stored' );
+
+		$vars = \get_object_vars( $this->object_cache );
+
+		$counts = $this->object_cache->get_stats()['operation_counts'];
+		$this->assertGreaterThan( 0, $counts['external'] );
+		$this->assertSame( $counts['external'], $vars['cache_hits'] );
+		$this->assertSame( 1, $vars['cache_misses'] );
+		$this->assertSame( $counts, $vars['stats'] );
 	}
 
 

@@ -1,6 +1,7 @@
 <?php
 declare( strict_types=1 );
 
+use Lipe\Mu\Cache\Stats;
 use Lipe\WP_Unit\Utils\PrivateAccess;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -158,7 +159,7 @@ final class Cache_Round_Trip_Stats_Memcached_Test extends \Object_Cache_TestCase
 	#[DataProvider( 'providerOperations' )]
 	public function test_backend_counters_without_wp_debug_stay_zero( \Closure $operation, string $message ): void {
 		// Each operation counts with `WP_DEBUG` on; see the `test_*_counts_*` tests.
-		PrivateAccess::in()->set_private_property( $this->object_cache, 'wp_debug', false );
+		PrivateAccess::in()->set_private_property( $this->object_cache, 'statistics', Stats::factory( false ) );
 
 		$operation( $this->object_cache );
 

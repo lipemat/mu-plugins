@@ -14,6 +14,7 @@ does not support Memcache.
 use Lipe\Mu\Cache\GroupsBatchLastFlushed;
 use Lipe\Mu\Cache\Object_Cache_Base;
 use Lipe\Mu\Cache\ObjectCache;
+use Lipe\Mu\Cache\Stats;
 
 // Stop direct access
 if ( ! \defined( 'ABSPATH' ) ) {
@@ -123,10 +124,10 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache, Gr
 	 */
 	public function fetch_group_last_flushed( string $group ): string|false {
 		$key = $this->key( self::FLUSH_KEY, $group );
-		$this->timer_start();
+		$this->statistics->timer_start();
 		$value = $this->get_mc( $group )->get( $key );
-		$this->timer_stop();
-		$this->increment_backend_counter( 'backend_get' );
+		$this->statistics->timer_stop();
+		$this->statistics->increment( Stats::COUNTER_GET );
 
 		return \is_string( $value ) ? $value : false;
 	}
@@ -151,10 +152,10 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache, Gr
 
 		$values = [];
 		foreach ( $buckets as $bucket => $mc ) {
-			$this->timer_start();
+			$this->statistics->timer_start();
 			$results = $mc->getMulti( \array_keys( $keys[ $bucket ] ) );
-			$this->timer_stop();
-			$this->increment_backend_counter( 'backend_get_multi' );
+			$this->statistics->timer_stop();
+			$this->statistics->increment( Stats::COUNTER_GET_MULTI );
 			if ( ! \is_array( $results ) ) {
 				continue;
 			}
@@ -197,12 +198,12 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache, Gr
 		}
 
 		$mc = $this->get_mc( $group );
-		$this->timer_start();
+		$this->statistics->timer_start();
 		$result = $mc->add( $key, $data, $this->convert_expire_time( $expire ) );
-		$elapsed = $this->timer_stop();
+		$elapsed = $this->statistics->timer_stop();
 
 		if ( false !== $result ) {
-			$this->update_stats( 'add', $group, $id, $elapsed, $data );
+			$this->statistics->record( Stats::STAT_ADD, $group, $id, $elapsed, $data );
 			$this->store_runtime( $key, $data );
 		}
 
@@ -224,10 +225,10 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache, Gr
 	public function incr( int|string $id, int $offset = 1, string $group = self::DEFAULT_GROUP ): int|false {
 		$key = $this->key( $id, $group );
 		$mc = $this->get_mc( $group );
-		$this->timer_start();
+		$this->statistics->timer_start();
 		$mc->add( $key, 0 );
 		$this->store_runtime( $key, (int) $mc->increment( $key, $offset ) );
-		$this->update_stats( 'incr', $group, $id, $this->timer_stop() );
+		$this->statistics->record( Stats::STAT_INCR, $group, $id, $this->statistics->timer_stop() );
 
 		return $this->cache[ $key ];
 	}
@@ -246,10 +247,10 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache, Gr
 	public function decr( int|string $id, int $offset = 1, string $group = self::DEFAULT_GROUP ): int|false {
 		$key = $this->key( $id, $group );
 		$mc = $this->get_mc( $group );
-		$this->timer_start();
+		$this->statistics->timer_start();
 		$value = $mc->decrement( $key, $offset );
 		$this->store_runtime( $key, $value );
-		$this->update_stats( 'decr', $group, $id, $this->timer_stop() );
+		$this->statistics->record( Stats::STAT_DECR, $group, $id, $this->statistics->timer_stop() );
 
 		return $value;
 	}
@@ -274,9 +275,9 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache, Gr
 
 		$mc = $this->get_mc( $group );
 
-		$this->timer_start();
+		$this->statistics->timer_start();
 		$result = $mc->delete( $key );
-		$this->update_stats( 'delete', $group, $id, $this->timer_stop() );
+		$this->statistics->record( Stats::STAT_DELETE, $group, $id, $this->statistics->timer_stop() );
 
 		return $result;
 	}
@@ -325,7 +326,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache, Gr
 	 */
 	public function get( int|string $id, string $group = self::DEFAULT_GROUP, bool $force = false, ?bool &$found = null ): mixed {
 		if ( self::FLUSH_KEY === $id ) {
-			$this->increment_backend_counter( 'nested_last_flushed' );
+			$this->statistics->increment( Stats::COUNTER_NESTED_LAST_FLUSHED );
 		}
 		$key = $this->key( $id, $group );
 		$mc = $this->get_mc( $group );
@@ -339,14 +340,14 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache, Gr
 				$value = $this->cache[ $key ];
 			}
 			$found = false !== $value || ! isset( $this->missing[ $key ] );
-			$this->update_stats( 'get', $group, $id );
+			$this->statistics->record( Stats::STAT_GET, $group, $id );
 		} elseif ( isset( $this->no_cache_groups[ $group ] ) ) {
 			$this->store_runtime_miss( $key );
 		} else {
-			$this->timer_start();
+			$this->statistics->timer_start();
 			$value = $mc->get( $key );
-			$elapsed = $this->timer_stop();
-			$this->increment_backend_counter( 'backend_get' );
+			$elapsed = $this->statistics->timer_stop();
+			$this->statistics->increment( Stats::COUNTER_GET );
 			if ( - 1 === $value ) {
 				$value = false;
 			}
@@ -360,10 +361,10 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache, Gr
 			} else {
 				$this->store_runtime_miss( $key );
 			}
-			$this->update_stats( 'external', $group, $id, $elapsed, $value );
+			$this->statistics->record( Stats::STAT_EXTERNAL, $group, $id, $elapsed, $value );
 		}
 		if ( ! $found ) {
-			$this->update_stats( 'miss', $group, $id );
+			$this->statistics->record( Stats::STAT_MISS, $group, $id );
 		}
 
 		return $value;
@@ -395,18 +396,18 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache, Gr
 
 		$elapsed = 0;
 		if ( \count( $keys_to_delete ) > 0 ) {
-			$this->timer_start();
+			$this->statistics->timer_start();
 			$results = $mc->deleteMulti( \array_keys( $keys_to_delete ) );
-			$elapsed = $this->timer_stop();
+			$elapsed = $this->statistics->timer_stop();
 			$return = \array_merge( $return, $results );
 			\array_walk( $results, function( $value, $key ) use ( $group, $keys_to_delete ) {
 				if ( isset( $keys_to_delete[ $key ] ) ) {
-					$this->update_stats( 'delete', $group, $keys_to_delete[ $key ] );
+					$this->statistics->record( Stats::STAT_DELETE, $group, $keys_to_delete[ $key ] );
 				}
 			} );
 		}
 
-		$this->update_stats( 'delete_multi', $group, \implode( ', ', $keys ), $elapsed );
+		$this->statistics->record( Stats::STAT_DELETE_MULTI, $group, \implode( ', ', $keys ), $elapsed );
 
 		return \array_combine( $keys, \array_values( $return ) );
 	}
@@ -436,7 +437,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache, Gr
 				} else {
 					$return[ $key ] = $this->cache[ $key ];
 				}
-				$this->update_stats( 'get', $group, $id );
+				$this->statistics->record( Stats::STAT_GET, $group, $id );
 				continue;
 			}
 			$return[ $key ] = false;
@@ -448,26 +449,26 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache, Gr
 		}
 
 		if ( \count( $keys_to_get ) > 0 ) {
-			$this->timer_start();
+			$this->statistics->timer_start();
 			$results = $mc->getMulti( \array_keys( $keys_to_get ), Memcached::GET_PRESERVE_ORDER );
-			$elapsed = $this->timer_stop();
-			$this->increment_backend_counter( 'backend_get_multi' );
+			$elapsed = $this->statistics->timer_stop();
+			$this->statistics->increment( Stats::COUNTER_GET_MULTI );
 			if ( false !== $results ) {
 				foreach ( $results as $key => $value ) {
 					if ( null === $value ) {
-						$this->update_stats( 'miss', $group, $keys_to_get[ $key ] );
+						$this->statistics->record( Stats::STAT_MISS, $group, $keys_to_get[ $key ] );
 						$results[ $key ] = false;
 						$this->store_runtime_miss( $key );
 					} else {
-						$this->update_stats( 'external', $group, $keys_to_get[ $key ] );
+						$this->statistics->record( Stats::STAT_EXTERNAL, $group, $keys_to_get[ $key ] );
 						$this->store_runtime( $key, $value );
 					}
 				}
 				$return = \array_merge( $return, $results );
-				$this->update_stats( 'get_multi', $group, \implode( ', ', $keys ), $elapsed, $results );
+				$this->statistics->record( Stats::STAT_GET_MULTI, $group, \implode( ', ', $keys ), $elapsed, $results );
 			}
 		} else {
-			$this->update_stats( 'get_multi', $group, \implode( ', ', $keys ) );
+			$this->statistics->record( Stats::STAT_GET_MULTI, $group, \implode( ', ', $keys ) );
 		}
 
 		return \array_combine( $keys, \array_values( $return ) );
@@ -498,14 +499,14 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache, Gr
 				continue;
 			}
 			$sets[ $key ] = $item;
-			$this->update_stats( 'set', $group, $id );
+			$this->statistics->record( Stats::STAT_SET, $group, $id );
 		}
 
 		$result = false;
 		if ( \count( $sets ) > 0 ) {
-			$this->timer_start();
+			$this->statistics->timer_start();
 			$result = $mc->setMulti( $sets, $this->convert_expire_time( $expire ) );
-			$this->update_stats( 'set_multi', $group, \implode( ', ', \array_keys( $data ) ), $this->timer_stop(), $data );
+			$this->statistics->record( Stats::STAT_SET_MULTI, $group, \implode( ', ', \array_keys( $data ) ), $this->statistics->timer_stop(), $data );
 		}
 		return \array_fill_keys( \array_keys( $data ), $result );
 	}
@@ -529,9 +530,9 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache, Gr
 			$data = clone $data;
 		}
 
-		$this->timer_start();
+		$this->statistics->timer_start();
 		$result = $mc->replace( $key, $data, $this->convert_expire_time( $expire ) );
-		$this->update_stats( 'replace', $group, $id, $this->timer_stop(), $data );
+		$this->statistics->record( Stats::STAT_REPLACE, $group, $id, $this->statistics->timer_stop(), $data );
 		if ( false !== $result ) {
 			$this->store_runtime( $key, $data );
 		}
@@ -563,13 +564,13 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache, Gr
 		}
 
 		$mc = $this->get_mc( $group );
-		$this->timer_start();
+		$this->statistics->timer_start();
 		$result = $mc->set( $key, $data, $this->convert_expire_time( $expire ) );
-		$elapsed = $this->timer_stop();
-		$this->increment_backend_counter( 'backend_set' );
+		$elapsed = $this->statistics->timer_stop();
+		$this->statistics->increment( Stats::COUNTER_SET );
 
 		if ( false !== $result ) {
-			$this->update_stats( 'set', $group, $id, $elapsed, $data );
+			$this->statistics->record( Stats::STAT_SET, $group, $id, $elapsed, $data );
 		}
 
 		return $result;

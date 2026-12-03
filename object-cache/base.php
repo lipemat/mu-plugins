@@ -37,6 +37,7 @@ if ( ! \defined( 'WP_CACHE_KEY_SALT' ) ) {
 require_once __DIR__ . '/../src/Cache/ObjectCache.php';
 require_once __DIR__ . '/../src/Cache/GroupsBatchLastFlushed.php';
 require_once __DIR__ . '/../src/Cache/Groups.php';
+require_once __DIR__ . '/../src/Cache/Stats.php';
 require_once __DIR__ . '/../src/Cache/Object_Cache_Base.php';
 
 /**

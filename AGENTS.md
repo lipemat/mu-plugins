@@ -36,8 +36,10 @@ would run it outside WordPress, from this package's own phpunit and phpstan boot
   runtime. `load.php` is analysed, but phpstan only picks up a `define()` whose value is a constant expression, so a
   computed constant used from another file is declared here.
 - `src/Cache/` — the `ObjectCache` interface, the `Object_Cache_Base` shared implementation, `Groups` holding one
-  prefix's `group_last_flushed` values, and `GroupsBatchLastFlushed` for handlers which preload every `group_last_flushed` key of a
-  prefix in one round trip.
+  prefix's `group_last_flushed` values, `GroupsBatchLastFlushed` for handlers which preload every `group_last_flushed` key of a
+  prefix in one round trip, and `Stats` recording operation stats while `WP_DEBUG` is on. The cache keeps
+  `cache_hits`, `cache_misses`, and `stats` as public properties because Query Monitor reads them with
+  `get_object_vars()`.
 - `css/` — Sass sources beside their committed `.css` and `.css.map` output. No build step runs on install, so a
   changed `.scss` means running `yarn dist-sass` and committing the result. The sources and the Node tooling are
   `export-ignore`d, so only the compiled files reach `vendor/`. `css/login.css` is enqueued by the `login-page`

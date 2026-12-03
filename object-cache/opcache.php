@@ -20,6 +20,7 @@ Author: Mat Lipe
 
 use Lipe\Mu\Cache\Object_Cache_Base;
 use Lipe\Mu\Cache\ObjectCache;
+use Lipe\Mu\Cache\Stats;
 
 // Stop direct access
 if ( ! \defined( 'ABSPATH' ) ) {
@@ -157,7 +158,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 		}
 
 		if ( $this->set( $id, $data, $group, $expire ) ) {
-			$this->update_stats( 'add', $group, $id, 0, $data );
+			$this->statistics->record( Stats::STAT_ADD, $group, $id, 0, $data );
 			$this->store_runtime( $key, $data );
 		}
 
@@ -178,7 +179,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 	 * @return false|int False on failure, the item's new value on success.
 	 */
 	public function decr( int|string $id, int $offset = 1, string $group = self::DEFAULT_GROUP ): false|int {
-		$this->update_stats( 'decr', $group, $id );
+		$this->statistics->record( Stats::STAT_DECR, $group, $id );
 		return $this->incr( $id, $offset * - 1, $group );
 	}
 
@@ -206,9 +207,9 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 		}
 		$file = $this->file_path( $key );
 		if ( \file_exists( $file ) ) {
-			$this->timer_start();
+			$this->statistics->timer_start();
 			$result = \unlink( $path );
-			$this->update_stats( 'delete', $group, $id, $this->timer_stop() );
+			$this->statistics->record( Stats::STAT_DELETE, $group, $id, $this->statistics->timer_stop() );
 			return $result;
 		}
 
@@ -260,13 +261,13 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 	 */
 	public function get( int|string $id, string $group = self::DEFAULT_GROUP, bool $force = false, ?bool &$found = null ): mixed {
 		if ( self::FLUSH_KEY === $id ) {
-			$this->increment_backend_counter( 'nested_last_flushed' );
+			$this->statistics->increment( Stats::COUNTER_NESTED_LAST_FLUSHED );
 		}
 		$key = $this->key( $id, $group );
 		$found = false;
 
 		if ( ! $force && isset( $this->cache[ $key ] ) ) {
-			$this->update_stats( 'get', $group, $id );
+			$this->statistics->record( Stats::STAT_GET, $group, $id );
 			$found = false !== $this->cache[ $key ] || ! isset( $this->missing[ $key ] );
 
 			if ( \is_object( $this->cache[ $key ] ) ) {
@@ -285,13 +286,13 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 
 		if ( ! file_exists( $file ) ) {
 			$this->store_runtime_miss( $key );
-			$this->update_stats( 'miss', $group, $id );
+			$this->statistics->record( Stats::STAT_MISS, $group, $id );
 			return false;
 		}
 
-		$this->timer_start();
+		$this->statistics->timer_start();
 		[ $data, $exp ] = $this->include_file( $file );
-		$this->update_stats( 'external', $group, $id, $this->timer_stop(), $data );
+		$this->statistics->record( Stats::STAT_EXTERNAL, $group, $id, $this->statistics->timer_stop(), $data );
 
 		if ( $exp < time() ) {
 			$data = null;
@@ -323,9 +324,9 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 			return false;
 		}
 
-		$this->timer_start();
+		$this->statistics->timer_start();
 		[ $data, $exp ] = $this->include_file( $file );
-		$this->timer_stop();
+		$this->statistics->timer_stop();
 
 		if ( $exp < \time() ) {
 			$this->delete( self::FLUSH_KEY, $group );
@@ -370,7 +371,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 			$return[ $key ] = $this->delete( $key, $group );
 		}
 
-		$this->update_stats( 'delete_multi', $group, implode( ', ', $keys ) );
+		$this->statistics->record( Stats::STAT_DELETE_MULTI, $group, implode( ', ', $keys ) );
 
 		return $return;
 	}
@@ -396,7 +397,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 			$return[ $key ] = $this->get( $key, $group, $force );
 		}
 
-		$this->update_stats( 'get_multi', $group, implode( ', ', $keys ) );
+		$this->statistics->record( Stats::STAT_GET_MULTI, $group, implode( ', ', $keys ) );
 
 		return $return;
 	}
@@ -418,7 +419,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 			$results[ $id ] = $this->set( $id, $item, $group, $expire );
 		}
 
-		$this->update_stats( 'set_multi', $group, implode( ', ', \array_keys( $data ) ) );
+		$this->statistics->record( Stats::STAT_SET_MULTI, $group, implode( ', ', \array_keys( $data ) ) );
 
 		return $results;
 	}
@@ -439,7 +440,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 		if ( $this->cache[ $key ] < 0 ) {
 			$this->cache[ $key ] = 0;
 		}
-		$this->update_stats( 'incr', $group, $id );
+		$this->statistics->record( Stats::STAT_INCR, $group, $id );
 		return $this->set( $id, $this->cache[ $key ], $group ) ? $this->cache[ $key ] : false;
 	}
 
@@ -459,7 +460,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 			return false;
 		}
 
-		$this->update_stats( 'replace', $group, $id, 0, $data );
+		$this->statistics->record( Stats::STAT_REPLACE, $group, $id, 0, $data );
 		return $this->set( $id, $data, $group, $expire );
 	}
 
@@ -491,9 +492,9 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 
 		$data = \var_export( $data, true );
 
-		$this->timer_start();
+		$this->statistics->timer_start();
 		$result = $this->write_file( $key, $this->convert_expire_time( $expire ), $this->handle__set_state( $data ) );
-		$this->update_stats( 'set', $group, $id, $this->timer_stop(), $data );
+		$this->statistics->record( Stats::STAT_SET, $group, $id, $this->statistics->timer_stop(), $data );
 		return $result;
 	}
 

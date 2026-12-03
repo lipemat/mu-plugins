@@ -9,14 +9,12 @@ namespace Lipe\Mu\Cache;
  * Loaded manually by `object-cache/base.php` because the drop-in runs
  * before the Composer autoloader is registered.
  *
- * @version 2.6.0
+ * @version 3.0.0
  */
 
 /**
- * @phpstan-type STAT ('add'|'delete'|'delete_multi'|'external'|'get'|
- *                     'get_multi'|'miss'|'set'|'set_multi'|'incr'|
- *                     'decr'|'replace'|'slow-ops'|COUNTER)
- * @phpstan-type COUNTER 'backend_get'|'backend_get_multi'|'backend_set'|'nested_last_flushed'
+ * @phpstan-import-type STAT from Stats
+ * @phpstan-import-type REPORT from Stats as STATS_REPORT
  */
 abstract class Object_Cache_Base {
 	public const DEFAULT_GROUP = 'default';
@@ -39,16 +37,27 @@ abstract class Object_Cache_Base {
 	public int $default_expiration = DAY_IN_SECONDS * 7;
 
 	/**
-	 * @var int Keeps count of how many times the
-	 *    cache was successfully received from the cache.
+	 * Values read from the persistent cache, for Query Monitor.
 	 */
-	public int $cache_hits = 0;
+	public int $cache_hits {
+		get => $this->statistics->hits;
+	}
 
 	/**
-	 * @var int Keeps count of how many times the
-	 *    cache was not successfully received from the cache.
+	 * Values missing from the persistent cache, for Query Monitor.
 	 */
-	public int $cache_misses = 0;
+	public int $cache_misses {
+		get => $this->statistics->misses;
+	}
+
+	/**
+	 * Count of how many times each operation was called, for Query Monitor.
+	 *
+	 * @phpstan-var array<STAT, int>
+	 */
+	public array $stats {
+		get => $this->statistics->counts;
+	}
 
 	public string $global_prefix;
 
@@ -58,22 +67,6 @@ abstract class Object_Cache_Base {
 	 * @var array<string, mixed>
 	 */
 	public array $cache = [];
-
-	/**
-	 * Count of how many times each operation was called.
-	 *
-	 * @phpstan-var array<STAT, int>
-	 */
-	public array $stats = [];
-
-	/**
-	 * Information on every called operation.
-	 *
-	 * @phpstan-var array<string, array<array{0: STAT, 1: string, 2: float, 3: float, 4: string, 5?: string}>>
-	 *
-	 * @var array
-	 */
-	public array $stat_operations = [];
 
 	/**
 	 * Groups shared across all sites in a multisite installation.
@@ -88,6 +81,11 @@ abstract class Object_Cache_Base {
 	 * @var array<array-key, true>
 	 */
 	protected(set) array $no_cache_groups = [];
+
+	/**
+	 * Operation stats, recorded while `WP_DEBUG` is on.
+	 */
+	protected(set) Stats $statistics;
 
 	/**
 	 * Runtime cache keys holding a miss rather than a stored `false`.
@@ -111,36 +109,6 @@ abstract class Object_Cache_Base {
 	protected string|int $blog_prefix;
 
 	/**
-	 * Total size of all data added and retrieved from the cache.
-	 *
-	 * @var float
-	 */
-	protected float $size_total = 0;
-
-	/**
-	 * Total time spent on all cache operations.
-	 *
-	 * @var float
-	 */
-	protected float $time_total = 0;
-
-	/**
-	 * Holds the microtime when the timer was started.
-	 *
-	 * @var float
-	 */
-	protected float $time_start = 0;
-
-	/**
-	 * Whether WP_DEBUG is true.
-	 *
-	 * Used as a property to allow for unit testing.
-	 *
-	 * @var bool
-	 */
-	protected bool $wp_debug;
-
-	/**
 	 * `WP_CACHE_KEY_SALT` without whitespace.
 	 */
 	private string $key_salt;
@@ -154,8 +122,7 @@ abstract class Object_Cache_Base {
 		$this->global_prefix = ( is_multisite() || ( \defined( 'CUSTOM_USER_TABLE' ) && \defined( 'CUSTOM_USER_META_TABLE' ) ) ) ? 'global' : $table_prefix;
 		$this->blog_prefix = is_multisite() ? $blog_id : $table_prefix;
 		$this->key_salt = $this->strip_whitespace( WP_CACHE_KEY_SALT );
-		$this->reset_stats();
-		$this->wp_debug = \defined( 'WP_DEBUG' ) && WP_DEBUG;
+		$this->statistics = Stats::factory( \defined( 'WP_DEBUG' ) && WP_DEBUG );
 	}
 
 
@@ -281,7 +248,7 @@ abstract class Object_Cache_Base {
 		$this->cache = [];
 		$this->missing = [];
 		$this->groups = [];
-		$this->reset_stats();
+		$this->statistics->reset();
 		return true;
 	}
 
@@ -377,239 +344,14 @@ abstract class Object_Cache_Base {
 
 
 	/**
-	 * Store the action in stats if `WP_DEBUG` is enabled.
-	 *
-	 * @phpstan-param STAT $action
-	 *
-	 * @param string       $action
-	 * @param string       $group
-	 * @param int|string   $id
-	 * @param float        $elapsed
-	 * @param mixed        $sizable
-	 *
-	 * @return void
-	 */
-	final protected function update_stats( string $action, string $group, int|string $id, float $elapsed = 0, mixed $sizable = '' ): void {
-		if ( ! $this->wp_debug || self::FLUSH_KEY === $id ) {
-			return;
-		}
-		if ( ! isset( $this->stats[ $action ] ) ) {
-			$this->stats[ $action ] = 0;
-		}
-		++ $this->stats[ $action ];
-
-		if ( 'miss' === $action ) {
-			++ $this->cache_misses;
-		}
-		if ( 'external' === $action ) {
-			++ $this->cache_hits;
-		}
-
-		$size = $this->get_data_size( $sizable );
-		$this->size_total += $size;
-
-		if ( $elapsed > 0.005 ) {
-			++ $this->stats['slow-ops'];
-			$backtrace = '';
-			if ( \function_exists( 'wp_debug_backtrace_summary' ) ) {
-				$backtrace = wp_debug_backtrace_summary();
-			}
-			$this->stat_operations['slow-ops'][] = [ $action, (string) $id, $size, $elapsed, $group, $backtrace ];
-		}
-
-		if ( ! isset( $this->stat_operations[ $group ] ) ) {
-			$this->stat_operations[ $group ] = [];
-		}
-		$this->stat_operations[ $group ][] = [ $action, (string) $id, $size, $elapsed, $group ];
-	}
-
-
-	/**
-	 * Increment a round-trip counter if `WP_DEBUG` is enabled.
-	 *
-	 * The `external` counter tracks per key access but calls like get_multi()
-	 * may access multiple keys in a single round-trip. This counter tracks
-	 * the number of round-trips to the backend.
-	 *
-	 * `nested_last_flushed` counts `last_flushed` reads through the public `get()`.
-	 *
-	 * @phpstan-param COUNTER $counter
-	 *
-	 * @param string          $counter
-	 */
-	final protected function increment_backend_counter( string $counter ): void {
-		if ( $this->wp_debug ) {
-			++ $this->stats[ $counter ];
-		}
-	}
-
-
-	/**
-	 * Reset the stats while bringing back the original keys.
-	 */
-	final public function reset_stats(): void {
-		$this->stat_operations = [];
-		$this->cache_hits = 0;
-		$this->cache_misses = 0;
-		$this->size_total = 0;
-		$this->time_total = 0;
-		$this->stats = [
-			'add'                 => 0,
-			'backend_get'         => 0,
-			'backend_get_multi'   => 0,
-			'backend_set'         => 0,
-			'decr'                => 0,
-			'delete'              => 0,
-			'delete_multi'        => 0,
-			'external'            => 0,
-			'get'                 => 0,
-			'get_multi'           => 0,
-			'incr'                => 0,
-			'miss'                => 0,
-			'nested_last_flushed' => 0,
-			'replace'             => 0,
-			'set'                 => 0,
-			'set_multi'           => 0,
-			'slow-ops'            => 0,
-		];
-	}
-
-
-	/**
-	 * Calculate the size of the data.
-	 *
-	 * @param mixed $data
-	 *
-	 * @return int
-	 */
-	final protected function get_data_size( $data ): int {
-		if ( ! $this->wp_debug ) {
-			return 0;
-		}
-		if ( \is_scalar( $data ) ) {
-			return \strlen( (string) $data );
-		}
-
-		return \strlen( \serialize( $data ) );
-	}
-
-
-	/**
-	 * Track microtime to determine how long an operation took.
-	 *
-	 * @return bool
-	 */
-	final protected function timer_start(): bool {
-		if ( ! $this->wp_debug ) {
-			return true;
-		}
-		$this->time_start = \microtime( true );
-		return true;
-	}
-
-
-	/**
-	 * Return the time elapsed since the timer was started.
-	 *
-	 * @return float
-	 */
-	final protected function timer_stop(): float {
-		if ( ! $this->wp_debug ) {
-			return 0;
-		}
-		$total = ( \microtime( true ) - $this->time_start );
-		$this->time_total += $total;
-		return $total;
-	}
-
-
-	/**
 	 * Get full stats containing all operations.
 	 *
 	 * Used by Query Monitor within the debugging plugin.
 	 *
-	 * @return array{
-	 *     totals: array{
-	 *          query_time: float,
-	 *          size: float,
-	 *     },
-	 *     operation_counts: array<STAT, int>,
-	 *     operations: array<STAT, array<string, array{
-	 *          group: string,
-	 *          key: string,
-	 *          size: float,
-	 *          time: float,
-	 *          result: STAT,
-	 *          count: positive-int
-	 *     }>>,
-	 *     groups: string[],
-	 *     slow-ops: array<STAT, array<string, array{
-	 *          group: string,
-	 *          key: string,
-	 *          size: float,
-	 *          time: float,
-	 *          result: STAT,
-	 *          backtrace?: string,
-	 *          count: positive-int
-	 *     }>>,
-	 *     slow-ops-groups: string[],
-	 * }
-	 *
+	 * @phpstan-return STATS_REPORT
 	 */
 	final public function get_stats(): array {
-		$stats = [
-			'totals'           => [
-				'query_time' => $this->time_total,
-				'size'       => $this->size_total,
-			],
-			'operation_counts' => $this->stats,
-			'operations'       => [],
-			'groups'           => [],
-			'slow-ops'         => [],
-			'slow-ops-groups'  => [],
-		];
-
-		foreach ( $this->stat_operations as $group => $ops ) {
-			foreach ( $ops as $data ) {
-				[ $action, $key, $size, $time ] = $data;
-
-				if ( 'slow-ops' === $group ) {
-					$type = 'slow-ops';
-					$groups_key = 'slow-ops-groups';
-				} else {
-					$type = 'operations';
-					$groups_key = 'groups';
-				}
-
-				$values = [
-					'group'  => $group,
-					'key'    => $key,
-					'size'   => $size,
-					'time'   => $time,
-					'result' => $action,
-				];
-
-				if ( 'slow-ops' === $group ) {
-					$values['group'] = $data[4];
-					$values['backtrace'] = $data[5] ?? '';
-				}
-				$stat_key = "{$key}.{$group}";
-				if ( isset( $stats[ $type ][ $action ][ $stat_key ] ) ) {
-					++ $stats[ $type ][ $action ][ $stat_key ]['count'];
-					$stats[ $type ][ $action ][ $stat_key ]['size'] += $size;
-					$stats[ $type ][ $action ][ $stat_key ]['time'] += $time;
-				} else {
-					$values['count'] = 1;
-					$stats[ $type ][ $action ][ $stat_key ] = $values;
-				}
-
-				$stats[ $groups_key ][ $data[4] ] = $data[4];
-			}
-		}
-		$stats['groups'] = \array_values( $stats['groups'] );
-		$stats['slow-ops-groups'] = \array_values( $stats['slow-ops-groups'] );
-
-		return $stats;
+		return $this->statistics->get_report();
 	}
 
 
