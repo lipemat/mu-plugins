@@ -80,6 +80,50 @@ final class Cache_Get_Miss_Memcached_Test extends \Object_Cache_TestCase {
 	}
 
 
+	public function test_get_unreachable_server_reports_not_found(): void {
+		$cache = self::unreachable_cache();
+
+		$value = $cache->get( 'stored', self::GROUP, false, $found );
+
+		$this->assertFalse( $value );
+		$this->assertFalse( $found, 'A failed read must not pass for a stored `false`.' );
+	}
+
+
+	public function test_get_unreachable_server_counts_one_miss(): void {
+		$cache = self::unreachable_cache();
+
+		$cache->get( 'stored', self::GROUP );
+
+		$this->assertSame( 0, $cache->cache_hits, 'A failed read is not a hit.' );
+		$this->assertSame( 1, $cache->cache_misses );
+	}
+
+
+	public function test_get_multiple_unreachable_server_counts_each_miss(): void {
+		$cache = self::unreachable_cache();
+
+		$values = $cache->get_multiple( [ 'first', 'second' ], self::GROUP );
+
+		$this->assertSame( [ 'first' => false, 'second' => false ], $values );
+		$this->assertSame( 0, $cache->cache_hits, 'A failed read is not a hit.' );
+		$this->assertSame( 2, $cache->cache_misses );
+	}
+
+
+	/**
+	 * Cache whose only server refuses connections, leaving the global cache alone.
+	 */
+	private static function unreachable_cache(): \WP_Object_Cache {
+		$server = new \Memcached();
+		$server->setOption( \Memcached::OPT_CONNECT_TIMEOUT, 50 );
+		$server->addServer( '127.0.0.1', 1 );
+		$cache = new \WP_Object_Cache();
+		PrivateAccess::in()->set_private_property( $cache, 'mc', [ \WP_Object_Cache::DEFAULT_GROUP => $server ] );
+		return $cache;
+	}
+
+
 	/**
 	 * Write `late` straight to Memcached, bypassing this request's runtime cache.
 	 */

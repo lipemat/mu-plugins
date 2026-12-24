@@ -4,7 +4,7 @@ declare( strict_types=1 );
 /*
 Plugin Name: Memcached
 Description: MemcacheD backend for the WP Object Cache.
-Version: 9.6.0
+Version: 9.6.1
 Author: Mat Lipe
 
 As of version 6, this requires MemcacheD to be available and
@@ -352,19 +352,17 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache, Gr
 				$value = false;
 			}
 			if ( false === $value ) {
-				$found = $mc->getResultCode() !== Memcached::RES_NOTFOUND;
+				$found = Memcached::RES_SUCCESS === $mc->getResultCode();
 			} else {
 				$found = true;
 			}
 			if ( $found ) {
 				$this->store_runtime( $key, $value );
+				$this->statistics->record( Stats::STAT_EXTERNAL, $group, $id, $elapsed, $value );
 			} else {
 				$this->store_runtime_miss( $key );
+				$this->statistics->record( Stats::STAT_MISS, $group, $id, $elapsed );
 			}
-			$this->statistics->record( Stats::STAT_EXTERNAL, $group, $id, $elapsed, $value );
-		}
-		if ( ! $found ) {
-			$this->statistics->record( Stats::STAT_MISS, $group, $id );
 		}
 
 		return $value;
@@ -453,20 +451,22 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache, Gr
 			$results = $mc->getMulti( \array_keys( $keys_to_get ), Memcached::GET_PRESERVE_ORDER );
 			$elapsed = $this->statistics->timer_stop();
 			$this->statistics->increment( Stats::COUNTER_GET_MULTI );
-			if ( false !== $results ) {
-				foreach ( $results as $key => $value ) {
-					if ( null === $value ) {
-						$this->statistics->record( Stats::STAT_MISS, $group, $keys_to_get[ $key ] );
-						$results[ $key ] = false;
-						$this->store_runtime_miss( $key );
-					} else {
-						$this->statistics->record( Stats::STAT_EXTERNAL, $group, $keys_to_get[ $key ] );
-						$this->store_runtime( $key, $value );
-					}
-				}
-				$return = \array_merge( $return, $results );
-				$this->statistics->record( Stats::STAT_GET_MULTI, $group, \implode( ', ', $keys ), $elapsed, $results );
+			if ( ! \is_array( $results ) ) {
+				// The server could not be read, so every key is missing.
+				$results = \array_fill_keys( \array_keys( $keys_to_get ), null );
 			}
+			foreach ( $results as $key => $value ) {
+				if ( null === $value ) {
+					$this->statistics->record( Stats::STAT_MISS, $group, $keys_to_get[ $key ] );
+					$results[ $key ] = false;
+					$this->store_runtime_miss( $key );
+				} else {
+					$this->statistics->record( Stats::STAT_EXTERNAL, $group, $keys_to_get[ $key ] );
+					$this->store_runtime( $key, $value );
+				}
+			}
+			$return = \array_merge( $return, $results );
+			$this->statistics->record( Stats::STAT_GET_MULTI, $group, \implode( ', ', $keys ), $elapsed, $results );
 		} else {
 			$this->statistics->record( Stats::STAT_GET_MULTI, $group, \implode( ', ', $keys ) );
 		}

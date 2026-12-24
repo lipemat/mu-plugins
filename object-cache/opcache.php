@@ -3,7 +3,7 @@ declare( strict_types=1 );
 /*
 Plugin Name: WordPress Opcache Cache Plugin
 Description: Opcache Object Cache plugin for WordPress.
-Version: 7.3.0
+Version: 7.3.1
 Author: Mat Lipe
 */
 
@@ -292,7 +292,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 
 		$this->statistics->timer_start();
 		[ $data, $exp ] = $this->include_file( $file );
-		$this->statistics->record( Stats::STAT_EXTERNAL, $group, $id, $this->statistics->timer_stop(), $data );
+		$elapsed = $this->statistics->timer_stop();
 
 		if ( $exp < time() ) {
 			$data = null;
@@ -301,9 +301,11 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 
 		if ( null !== $data ) {
 			$this->store_runtime( $key, $data );
+			$this->statistics->record( Stats::STAT_EXTERNAL, $group, $id, $elapsed, $data );
 			$found = true;
 		} else {
 			$this->store_runtime_miss( $key );
+			$this->statistics->record( Stats::STAT_MISS, $group, $id, $elapsed );
 			return false;
 		}
 

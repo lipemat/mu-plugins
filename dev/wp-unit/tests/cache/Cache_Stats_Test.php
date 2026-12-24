@@ -11,6 +11,9 @@ use Lipe\WP_Unit\Utils\PrivateAccess;
  *
  */
 class Cache_Stats_Test extends \Object_Cache_TestCase {
+	private const string GROUP         = 'unit-tests';
+	private const string RUNTIME_GROUP = 'unit-tests-runtime';
+
 
 	public function test_stats_structure(): void {
 		$stats = $this->object_cache->get_stats();
@@ -184,10 +187,86 @@ class Cache_Stats_Test extends \Object_Cache_TestCase {
 		$vars = \get_object_vars( $this->object_cache );
 
 		$counts = $this->object_cache->get_stats()['operation_counts'];
-		$this->assertGreaterThan( 0, $counts['external'] );
+		$this->assertSame( 1, $counts['external'] );
 		$this->assertSame( $counts['external'], $vars['cache_hits'] );
 		$this->assertSame( 1, $vars['cache_misses'] );
 		$this->assertSame( $counts, $vars['stats'] );
+	}
+
+
+	public function test_get_stored_value_counts_one_hit(): void {
+		$this->object_cache->set( 'stored', 'value', self::GROUP );
+		$this->object_cache->flush_runtime();
+
+		$this->object_cache->get( 'stored', self::GROUP );
+
+		$this->assertSame( 1, $this->object_cache->cache_hits, 'The value came from the persistent cache.' );
+		$this->assertSame( 0, $this->object_cache->cache_misses, 'Nothing was missing.' );
+	}
+
+
+	public function test_get_absent_value_counts_one_miss(): void {
+		$this->object_cache->get( 'absent', self::GROUP );
+
+		$this->assertSame( 0, $this->object_cache->cache_hits, 'A miss is not a hit.' );
+		$this->assertSame( 1, $this->object_cache->cache_misses );
+	}
+
+
+	public function test_get_repeated_miss_counts_one_miss(): void {
+		$this->object_cache->get( 'absent', self::GROUP );
+		$this->assertSame( 1, $this->object_cache->cache_misses, 'The first read misses.' );
+
+		$this->object_cache->get( 'absent', self::GROUP );
+
+		$this->assertSame( 1, $this->object_cache->cache_misses, 'The repeat never reached the persistent cache.' );
+	}
+
+
+	public function test_get_non_persistent_miss_leaves_hit_rate_alone(): void {
+		$this->object_cache->add_non_persistent_groups( self::RUNTIME_GROUP );
+
+		$this->object_cache->get( 'absent', self::RUNTIME_GROUP );
+
+		$this->assertSame( 0, $this->object_cache->cache_hits );
+		$this->assertSame( 0, $this->object_cache->cache_misses, 'The persistent cache was never asked.' );
+	}
+
+
+	public function test_get_and_get_multiple_count_alike(): void {
+		$this->object_cache->set( 'stored', 'value', self::GROUP );
+		$this->object_cache->flush_runtime();
+		$this->object_cache->get( 'stored', self::GROUP );
+		$this->object_cache->get( 'absent', self::GROUP );
+		$single = [ $this->object_cache->cache_hits, $this->object_cache->cache_misses ];
+		$this->object_cache->flush_runtime();
+
+		$this->object_cache->get_multiple( [ 'stored', 'absent' ], self::GROUP );
+
+		$this->assertSame( [ 1, 1 ], $single, 'One value is stored and one is absent.' );
+		$this->assertSame( $single, [ $this->object_cache->cache_hits, $this->object_cache->cache_misses ] );
+	}
+
+
+	public function test_report_separates_slow_operations(): void {
+		$statistics = Stats::factory( true );
+		$statistics->record( Stats::STAT_GET, 'fast-group', 'quick', 0.001, 'abc' );
+		$statistics->record( Stats::STAT_GET, 'slow-group', 'heavy', 1.5, 'abcd' );
+		$statistics->record( Stats::STAT_GET, 'slow-group', 'heavy', 2.0, 'abcd' );
+
+		$report = $statistics->get_report();
+
+		$this->assertSame( [ 'totals', 'operation_counts', 'operations', 'groups', 'slow-ops', 'slow-ops-groups' ], \array_keys( $report ) );
+		$this->assertSame( [ 'fast-group', 'slow-group' ], $report['groups'], 'Every group is listed once.' );
+		$this->assertSame( [ 'slow-group' ], $report['slow-ops-groups'], 'Only groups with a slow operation are listed.' );
+		$this->assertSame( [
+			'quick.fast-group' => [ 'group' => 'fast-group', 'key' => 'quick', 'size' => 3, 'time' => 0.001, 'result' => 'get', 'count' => 1 ],
+			'heavy.slow-group' => [ 'group' => 'slow-group', 'key' => 'heavy', 'size' => 8, 'time' => 3.5, 'result' => 'get', 'count' => 2 ],
+		], $report['operations']['get'] );
+		$slow = $report['slow-ops']['get']['heavy.slow-ops'];
+		$this->assertStringContainsString( __FUNCTION__, $slow['backtrace'], 'The caller of a slow operation is reported.' );
+		unset( $slow['backtrace'] );
+		$this->assertSame( [ 'group' => 'slow-group', 'key' => 'heavy', 'size' => 8, 'time' => 3.5, 'result' => 'get', 'count' => 2 ], $slow );
 	}
 
 

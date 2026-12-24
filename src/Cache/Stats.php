@@ -9,7 +9,7 @@ namespace Lipe\Mu\Cache;
  * Loaded manually by `object-cache/base.php` because the drop-in runs
  * before the Composer autoloader is registered.
  *
- * @version 1.0.0
+ * @version 1.0.1
  *
  * @phpstan-type STAT self::STAT_*|COUNTER
  * @phpstan-type COUNTER self::COUNTER_*
@@ -40,7 +40,7 @@ final class Stats {
 	public const string STAT_DELETE       = 'delete';
 	public const string STAT_DELETE_MULTI = 'delete_multi';
 	/**
-	 * Read from the persistent cache, found or not.
+	 * Found in the persistent cache.
 	 */
 	public const string STAT_EXTERNAL  = 'external';
 	public const string STAT_GET       = 'get';
@@ -239,59 +239,68 @@ final class Stats {
 	 * @phpstan-return REPORT
 	 */
 	public function get_report(): array {
-		$report = [
-			'totals'           => [
-				'query_time' => $this->time_total,
-				'size'       => $this->size_total,
-			],
-			'operation_counts' => $this->counts,
-			'operations'       => [],
-			'groups'           => [],
-			'slow-ops'         => [],
-			'slow-ops-groups'  => [],
-		];
+		$operations = [];
+		$groups = [];
+		$slow_operations = [];
+		$slow_groups = [];
 
 		foreach ( $this->operations as $group => $ops ) {
 			foreach ( $ops as $data ) {
 				[ $action, $key, $size, $time ] = $data;
 
-				if ( self::STAT_SLOW_OPS === $group ) {
-					$type = 'slow-ops';
-					$groups_key = 'slow-ops-groups';
-				} else {
-					$type = 'operations';
-					$groups_key = 'groups';
-				}
-
 				$values = [
-					'group'  => $group,
+					'group'  => $data[4],
 					'key'    => $key,
 					'size'   => $size,
 					'time'   => $time,
 					'result' => $action,
+					'count'  => 1,
 				];
 
 				if ( self::STAT_SLOW_OPS === $group ) {
-					$values['group'] = $data[4];
 					$values['backtrace'] = $data[5] ?? '';
-				}
-				$stat_key = "{$key}.{$group}";
-				if ( isset( $report[ $type ][ $action ][ $stat_key ] ) ) {
-					++ $report[ $type ][ $action ][ $stat_key ]['count'];
-					$report[ $type ][ $action ][ $stat_key ]['size'] += $size;
-					$report[ $type ][ $action ][ $stat_key ]['time'] += $time;
+					$this->add_to_report( $slow_operations, "{$key}.{$group}", $values );
+					$slow_groups[ $data[4] ] = $data[4];
 				} else {
-					$values['count'] = 1;
-					$report[ $type ][ $action ][ $stat_key ] = $values;
+					$this->add_to_report( $operations, "{$key}.{$group}", $values );
+					$groups[ $data[4] ] = $data[4];
 				}
-
-				$report[ $groups_key ][ $data[4] ] = $data[4];
 			}
 		}
-		$report['groups'] = \array_values( $report['groups'] );
-		$report['slow-ops-groups'] = \array_values( $report['slow-ops-groups'] );
 
-		return $report;
+		return [
+			'totals'           => [
+				'query_time' => $this->time_total,
+				'size'       => $this->size_total,
+			],
+			'operation_counts' => $this->counts,
+			'operations'       => $operations,
+			'groups'           => \array_values( $groups ),
+			'slow-ops'         => $slow_operations,
+			'slow-ops-groups'  => \array_values( $slow_groups ),
+		];
+	}
+
+
+	/**
+	 * Add an operation to a report, totaling repeats of the same key.
+	 *
+	 * @phpstan-param array<STAT, array<string, OPERATION>> $report
+	 * @phpstan-param OPERATION                             $operation
+	 *
+	 * @param array                                         $report    - Report to add to.
+	 * @param string                                        $stat_key  - Key and group of the operation.
+	 * @param array                                         $operation - Operation to add.
+	 */
+	private function add_to_report( array &$report, string $stat_key, array $operation ): void {
+		$action = $operation['result'];
+		if ( isset( $report[ $action ][ $stat_key ] ) ) {
+			++ $report[ $action ][ $stat_key ]['count'];
+			$report[ $action ][ $stat_key ]['size'] += $operation['size'];
+			$report[ $action ][ $stat_key ]['time'] += $operation['time'];
+		} else {
+			$report[ $action ][ $stat_key ] = $operation;
+		}
 	}
 
 
