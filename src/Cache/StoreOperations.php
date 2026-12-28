@@ -13,7 +13,7 @@ namespace Lipe\Mu\Cache;
  * Loaded manually by `object-cache/base.php` because the drop-in runs
  * before the Composer autoloader is registered.
  *
- * @version 1.0.0
+ * @version 2.0.0
  *
  * @phpstan-require-extends Object_Cache_Base
  */
@@ -38,6 +38,53 @@ trait StoreOperations {
 			$expire = \time() + $expire;
 		}
 		return $expire;
+	}
+
+
+	/**
+	 * Whether the runtime cache holds a value, including a stored `false` or `null`.
+	 *
+	 * @param string $key - Built cache key.
+	 *
+	 * @return bool
+	 */
+	private function is_in_runtime( string $key ): bool {
+		return \array_key_exists( $key, $this->cache ) && ! isset( $this->missing[ $key ] );
+	}
+
+
+	/**
+	 * Whether the runtime cache answers a read, including with a recorded miss.
+	 *
+	 * @param string $key   - Built cache key.
+	 * @param string $group - Where the cache contents are grouped.
+	 * @param bool   $force - Force pulling from the store.
+	 *
+	 * @return bool
+	 */
+	private function is_read_from_runtime( string $key, string $group, bool $force ): bool {
+		if ( $this->is_non_persistent_group( $group ) ) {
+			return \array_key_exists( $key, $this->cache );
+		}
+		return ! $force && isset( $this->cache[ $key ] );
+	}
+
+
+	/**
+	 * Read a runtime value as the number Memcached would count from.
+	 *
+	 * Memcached counts unsigned digits, up to the first space.
+	 *
+	 * @param string $key - Built cache key.
+	 *
+	 * @return int|false `false` when the value cannot be counted.
+	 */
+	private function get_runtime_count( string $key ): int|false {
+		$value = $this->cache[ $key ] ?? false;
+		if ( \is_scalar( $value ) && 1 === \preg_match( '/^\s*\+?(\d+)(?!\S)/', (string) $value, $matches ) ) {
+			return (int) $matches[1];
+		}
+		return false;
 	}
 
 
@@ -108,7 +155,10 @@ trait StoreOperations {
 			$data = clone $data;
 		}
 
-		if ( isset( $this->no_cache_groups[ $group ] ) ) {
+		if ( $this->is_non_persistent_group( $group ) ) {
+			if ( $this->is_in_runtime( $key ) ) {
+				return false;
+			}
 			$this->store_runtime( $key, $data );
 
 			return true;
@@ -140,37 +190,94 @@ trait StoreOperations {
 	 * @param int        $offset - Count to increment.
 	 * @param string     $group  - Where the cache contents are grouped.
 	 *
-	 * @return int|false
+	 * @return int|false The new value, or `false` when the stored value is not a number.
 	 */
 	public function incr( int|string $id, int $offset = 1, string $group = self::DEFAULT_GROUP ): int|false {
 		$key = $this->key( $id, $group );
+		if ( $this->is_non_persistent_group( $group ) ) {
+			return $this->incr_runtime( $key, $offset );
+		}
+
 		$this->statistics->timer_start();
 		$this->store->add( $key, 0, $group );
-		$this->store_runtime( $key, (int) $this->store->increment( $key, $offset, $group ) );
+		$value = $this->store->increment( $key, $offset, $group );
 		$this->statistics->record( Stats::STAT_INCR, $group, $id, $this->statistics->timer_stop() );
+		if ( \is_int( $value ) ) {
+			$this->store_runtime( $key, $value );
+		}
 
-		return $this->cache[ $key ];
+		return $value;
 	}
 
 
 	/**
-	 * The returned value will never be lower than 0, if a value does
-	 * not exist in the cache, it will always return 0.
+	 * The returned value will never be lower than 0.
 	 *
-	 * @param int|string $id    - What the contents in the cache are called.
-	 * @param int        $offset
-	 * @param string     $group - Where the cache contents are grouped.
+	 * @param int|string $id     - What the contents in the cache are called.
+	 * @param int        $offset - Count to decrement.
+	 * @param string     $group  - Where the cache contents are grouped.
 	 *
-	 * @return int|false
+	 * @return int|false The new value, or `false` when the key is missing or not a number.
 	 */
 	public function decr( int|string $id, int $offset = 1, string $group = self::DEFAULT_GROUP ): int|false {
 		$key = $this->key( $id, $group );
+		if ( $this->is_non_persistent_group( $group ) ) {
+			return $this->decr_runtime( $key, $offset );
+		}
+
 		$this->statistics->timer_start();
 		$value = $this->store->decrement( $key, $offset, $group );
-		$this->store_runtime( $key, $value );
 		$this->statistics->record( Stats::STAT_DECR, $group, $id, $this->statistics->timer_stop() );
+		if ( \is_int( $value ) ) {
+			$this->store_runtime( $key, $value );
+		}
 
 		return $value;
+	}
+
+
+	/**
+	 * Increment a value of a non-persistent group.
+	 *
+	 * @param string $key    - Built cache key.
+	 * @param int    $offset - Count to increment.
+	 *
+	 * @return int|false
+	 */
+	private function incr_runtime( string $key, int $offset ): int|false {
+		if ( ! $this->is_in_runtime( $key ) ) {
+			$this->store_runtime( $key, 0 );
+		}
+		$count = $this->get_runtime_count( $key );
+		if ( \is_int( $count ) && $offset >= 0 ) {
+			$count = $count > PHP_INT_MAX - $offset ? PHP_INT_MAX : $count + $offset;
+			$this->store_runtime( $key, $count );
+
+			return $count;
+		}
+
+		return false;
+	}
+
+
+	/**
+	 * Decrement a value of a non-persistent group.
+	 *
+	 * @param string $key    - Built cache key.
+	 * @param int    $offset - Count to decrement.
+	 *
+	 * @return int|false
+	 */
+	private function decr_runtime( string $key, int $offset ): int|false {
+		$count = $this->get_runtime_count( $key );
+		if ( \is_int( $count ) && $offset >= 0 ) {
+			$count = $count > $offset ? $count - $offset : 0;
+			$this->store_runtime( $key, $count );
+
+			return $count;
+		}
+
+		return false;
 	}
 
 
@@ -186,9 +293,10 @@ trait StoreOperations {
 	 */
 	public function delete( int|string $id, string $group = self::DEFAULT_GROUP ): bool {
 		$key = $this->key( $id, $group );
+		$was_in_runtime = $this->is_in_runtime( $key );
 		unset( $this->cache[ $key ] );
-		if ( isset( $this->no_cache_groups[ $group ] ) ) {
-			return true;
+		if ( $this->is_non_persistent_group( $group ) ) {
+			return $was_in_runtime;
 		}
 
 		$this->statistics->timer_start();
@@ -244,7 +352,7 @@ trait StoreOperations {
 		$value = false;
 		$found = false;
 
-		if ( isset( $this->cache[ $key ] ) && ( ! $force || isset( $this->no_cache_groups[ $group ] ) ) ) {
+		if ( $this->is_read_from_runtime( $key, $group, $force ) ) {
 			if ( \is_object( $this->cache[ $key ] ) ) {
 				$value = clone $this->cache[ $key ];
 			} else {
@@ -252,16 +360,13 @@ trait StoreOperations {
 			}
 			$found = false !== $value || ! isset( $this->missing[ $key ] );
 			$this->statistics->record( Stats::STAT_GET, $group, $id );
-		} elseif ( isset( $this->no_cache_groups[ $group ] ) ) {
+		} elseif ( $this->is_non_persistent_group( $group ) ) {
 			$this->store_runtime_miss( $key );
 		} else {
 			$this->statistics->timer_start();
 			$value = $this->store->get( $key, $group, $found );
 			$elapsed = $this->statistics->timer_stop();
 			$this->statistics->increment( Stats::COUNTER_GET );
-			if ( - 1 === $value ) {
-				$value = false;
-			}
 			if ( $found ) {
 				$this->store_runtime( $key, $value );
 				$this->statistics->record( Stats::STAT_EXTERNAL, $group, $id, $elapsed, $value );
@@ -287,11 +392,12 @@ trait StoreOperations {
 		$keys = \array_unique( $keys );
 		$return = [];
 		$keys_to_delete = [];
+		$is_runtime_only = $this->is_non_persistent_group( $group );
 		foreach ( $keys as $id ) {
 			$cache_key = $this->key( $id, $group );
-			$return[ $cache_key ] = false;
+			$return[ $cache_key ] = $is_runtime_only && $this->is_in_runtime( $cache_key );
 			unset( $this->cache[ $cache_key ] );
-			if ( isset( $this->no_cache_groups[ $group ] ) ) {
+			if ( $is_runtime_only ) {
 				continue;
 			}
 			$keys_to_delete[ $cache_key ] = $id;
@@ -333,7 +439,7 @@ trait StoreOperations {
 		$keys_to_get = [];
 		foreach ( $keys as $id ) {
 			$key = $this->key( $id, $group );
-			if ( ! $force && isset( $this->cache[ $key ] ) ) {
+			if ( $this->is_read_from_runtime( $key, $group, $force ) ) {
 				if ( \is_object( $this->cache[ $key ] ) ) {
 					$return[ $key ] = clone $this->cache[ $key ];
 				} else {
@@ -343,7 +449,7 @@ trait StoreOperations {
 				continue;
 			}
 			$return[ $key ] = false;
-			if ( isset( $this->no_cache_groups[ $group ] ) ) {
+			if ( $this->is_non_persistent_group( $group ) ) {
 				$this->store_runtime_miss( $key );
 				continue;
 			}
@@ -355,22 +461,18 @@ trait StoreOperations {
 			$results = $this->store->get_multiple( \array_keys( $keys_to_get ), $group );
 			$elapsed = $this->statistics->timer_stop();
 			$this->statistics->increment( Stats::COUNTER_GET_MULTI );
-			if ( false === $results ) {
-				// The store could not be read, so every key is missing.
-				$results = \array_fill_keys( \array_keys( $keys_to_get ), null );
-			}
-			foreach ( $results as $key => $value ) {
-				if ( null === $value ) {
-					$this->statistics->record( Stats::STAT_MISS, $group, $keys_to_get[ $key ] );
-					$results[ $key ] = false;
-					$this->store_runtime_miss( $key );
+			foreach ( $keys_to_get as $key => $id ) {
+				if ( \is_array( $results ) && \array_key_exists( $key, $results ) ) {
+					$this->statistics->record( Stats::STAT_EXTERNAL, $group, $id );
+					$this->store_runtime( $key, $results[ $key ] );
+					$return[ $key ] = $results[ $key ];
 				} else {
-					$this->statistics->record( Stats::STAT_EXTERNAL, $group, $keys_to_get[ $key ] );
-					$this->store_runtime( $key, $value );
+					$this->statistics->record( Stats::STAT_MISS, $group, $id );
+					$this->store_runtime_miss( $key );
 				}
 			}
-			$return = \array_merge( $return, $results );
-			$this->statistics->record( Stats::STAT_GET_MULTI, $group, \implode( ', ', $keys ), $elapsed, $results );
+			$fetched = \array_intersect_key( $return, $keys_to_get );
+			$this->statistics->record( Stats::STAT_GET_MULTI, $group, \implode( ', ', $keys ), $elapsed, $fetched );
 		} else {
 			$this->statistics->record( Stats::STAT_GET_MULTI, $group, \implode( ', ', $keys ) );
 		}
@@ -398,14 +500,14 @@ trait StoreOperations {
 				$item = clone $item;
 			}
 			$this->store_runtime( $key, $item );
-			if ( isset( $this->no_cache_groups[ $group ] ) ) {
+			if ( $this->is_non_persistent_group( $group ) ) {
 				continue;
 			}
 			$sets[ $key ] = $item;
 			$this->statistics->record( Stats::STAT_SET, $group, $id );
 		}
 
-		$result = false;
+		$result = $this->is_non_persistent_group( $group );
 		if ( \count( $sets ) > 0 ) {
 			$this->statistics->timer_start();
 			$result = $this->store->set_multiple( $sets, $group, $this->convert_expire_time( $expire ) );
@@ -430,6 +532,15 @@ trait StoreOperations {
 
 		if ( \is_object( $data ) ) {
 			$data = clone $data;
+		}
+
+		if ( $this->is_non_persistent_group( $group ) ) {
+			if ( ! $this->is_in_runtime( $key ) ) {
+				return false;
+			}
+			$this->store_runtime( $key, $data );
+
+			return true;
 		}
 
 		$this->statistics->timer_start();
@@ -461,7 +572,7 @@ trait StoreOperations {
 
 		$this->store_runtime( $key, $data );
 
-		if ( isset( $this->no_cache_groups[ $group ] ) ) {
+		if ( $this->is_non_persistent_group( $group ) ) {
 			return true;
 		}
 

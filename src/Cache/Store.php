@@ -12,7 +12,7 @@ namespace Lipe\Mu\Cache;
  * Loaded manually by `object-cache/base.php` because the drop-in runs
  * before the Composer autoloader is registered.
  *
- * @version 1.0.0
+ * @version 2.0.0
  */
 interface Store {
 	/**
@@ -76,7 +76,7 @@ interface Store {
 	 * @param string[] $keys  - Built cache keys.
 	 * @param string   $group - Where the cache contents are grouped.
 	 *
-	 * @return array<string, mixed>|false Value by key in the order requested, `null` when missing.
+	 * @return array<string, mixed>|false Value by key, without the missing keys.
 	 *                                    `false` when the store could not be read.
 	 */
 	public function get_multiple( array $keys, string $group ): array|false;

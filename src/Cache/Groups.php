@@ -9,7 +9,7 @@ namespace Lipe\Mu\Cache;
  * Loaded manually by `object-cache/base.php` because the drop-in runs
  * before the Composer autoloader is registered.
  *
- * @version 1.0.0
+ * @version 1.0.1
  */
 final class Groups {
 	/**
@@ -50,6 +50,11 @@ final class Groups {
 	 */
 	private array $preload_misses = [];
 
+	/**
+	 * Whether the known groups were read, which waits for the first persistent group.
+	 */
+	private bool $is_preloaded = false;
+
 
 	/**
 	 * @param Object_Cache_Base $cache  - Cache the groups are stored in.
@@ -59,7 +64,6 @@ final class Groups {
 		private readonly Object_Cache_Base $cache,
 		private readonly string|int $prefix
 	) {
-		$this->preload();
 	}
 
 
@@ -75,8 +79,8 @@ final class Groups {
 			return $this->last_flushed[ $group ];
 		}
 		$last_flushed = $this->cache->get_from_runtime_cache( self::FLUSH_KEY, $group );
-		if ( ! \is_string( $last_flushed ) && ! isset( $this->preload_misses[ $group ] ) && $this->is_persistent_group( $group ) ) {
-			$last_flushed = $this->cache->fetch_group_last_flushed( $group );
+		if ( ! \is_string( $last_flushed ) && $this->is_persistent_group( $group ) ) {
+			$last_flushed = $this->fetch( $group );
 		}
 		if ( \is_string( $last_flushed ) ) {
 			$this->last_flushed[ $group ] = $last_flushed;
@@ -103,6 +107,28 @@ final class Groups {
 
 
 	/**
+	 * Read a persistent group's stored `last_flushed` value.
+	 *
+	 * @param string $group - Where the cache contents are grouped.
+	 *
+	 * @return string|false The stored value, or `false` when missing.
+	 */
+	private function fetch( string $group ): string|false {
+		if ( ! $this->is_preloaded ) {
+			$this->is_preloaded = true;
+			$this->preload();
+		}
+		if ( isset( $this->last_flushed[ $group ] ) ) {
+			return $this->last_flushed[ $group ];
+		}
+		if ( isset( $this->preload_misses[ $group ] ) ) {
+			return false;
+		}
+		return $this->cache->fetch_group_last_flushed( $group );
+	}
+
+
+	/**
 	 * New `last_flushed` value, stored whitespace-free so reads use it as is.
 	 *
 	 * @return string
@@ -122,7 +148,7 @@ final class Groups {
 		$values = $this->cache->fetch_group_last_flushed_multiple( $this->get_preload_groups() );
 		foreach ( $values as $group => $value ) {
 			if ( \is_string( $value ) ) {
-				$this->last_flushed[ $group ] = $value;
+				$this->last_flushed[ $group ] ??= $value;
 			} else {
 				$this->preload_misses[ $group ] = true;
 			}
@@ -153,7 +179,7 @@ final class Groups {
 	 * @return bool
 	 */
 	private function is_persistent_group( string $group ): bool {
-		return ! isset( $this->cache->no_cache_groups[ $group ] );
+		return ! $this->cache->is_non_persistent_group( $group );
 	}
 
 

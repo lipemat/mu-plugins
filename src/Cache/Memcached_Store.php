@@ -9,7 +9,7 @@ namespace Lipe\Mu\Cache;
  * Loaded manually by `object-cache/base.php` because the drop-in runs
  * before the Composer autoloader is registered.
  *
- * @version 1.0.0
+ * @version 2.0.0
  */
 final class Memcached_Store implements Store {
 	private const string DEFAULT_BUCKET = Object_Cache_Base::DEFAULT_GROUP;
@@ -79,15 +79,16 @@ final class Memcached_Store implements Store {
 
 
 	/**
-	 * @notice Memcached reports a key it could not delete as an integer result code.
-	 *
 	 * @param string[] $keys  - Built cache keys.
 	 * @param string   $group - Where the cache contents are grouped.
 	 *
 	 * @return array<string, bool>
 	 */
 	public function delete_multiple( array $keys, string $group ): array {
-		return $this->get_mc( $group )->deleteMulti( $keys );
+		// A key which was not deleted holds an integer result code.
+		return \array_map( function( bool|int $result ): bool {
+			return true === $result;
+		}, $this->get_mc( $group )->deleteMulti( $keys ) );
 	}
 
 
@@ -106,7 +107,7 @@ final class Memcached_Store implements Store {
 	 * @return array<string, mixed>|false
 	 */
 	public function get_multiple( array $keys, string $group ): array|false {
-		return $this->get_mc( $group )->getMulti( $keys, \Memcached::GET_PRESERVE_ORDER );
+		return $this->get_mc( $group )->getMulti( $keys );
 	}
 
 

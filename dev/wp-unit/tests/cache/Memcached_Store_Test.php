@@ -101,13 +101,13 @@ final class Memcached_Store_Test extends \WP_UnitTestCase {
 	}
 
 
-	public function test_get_multiple_keeps_order_and_marks_missing(): void {
+	public function test_get_multiple_omits_missing_keys(): void {
 		$store = Memcached_Store::factory( [ self::SERVER ], false );
-		$store->set( self::KEY, 'value', self::GROUP );
+		$store->set( self::KEY, null, self::GROUP );
 
 		$values = $store->get_multiple( [ self::KEY . '-missing', self::KEY ], self::GROUP );
 
-		$this->assertSame( [ self::KEY . '-missing' => null, self::KEY => 'value' ], $values );
+		$this->assertSame( [ self::KEY => null ], $values, 'Only the stored `null` is returned.' );
 	}
 
 

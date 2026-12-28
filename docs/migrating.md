@@ -128,3 +128,42 @@ Done when the project's `AGENTS.md` names `vendor/lipemat/mu-plugins` as where t
 4. Request a file under `wp-content/cache` over HTTP. It returns empty, never the cached value.
 
 Done when all four hold.
+
+# Upgrading to 2.0.0
+
+The Memcached handler returns values as stored, reports missing keys as missing, and treats a non-persistent group like
+a persistent one which only lasts for the request. Search the project for code relying on a **Before** result.
+
+## Every group
+
+| Call                                       | Before                                        | 2.0.0                                       |
+|--------------------------------------------|-----------------------------------------------|---------------------------------------------|
+| `get()` of a stored `-1`                   | `false`                                       | `-1`                                        |
+| `get_multiple()` of a stored `null`        | `false`, and the key reads as missing after   | `null`                                      |
+| `delete_multiple()` with a missing key     | `16` for that key                             | `false` for that key                        |
+| `get()` after `decr()` on a missing key    | `false`, `$found` is `true`                   | `false`, `$found` is `false`                |
+| `incr()` which fails, as on a non-number   | Returns `0` and caches `0` for the request    | Returns `false` and leaves the cached value |
+| `decr()` which fails, as on a non-number   | Returns `false` and caches it for the request | Returns `false` and leaves the cached value |
+
+## Non-persistent groups
+
+Core registers `counts`, `plugins`, `theme_json`, and `themes`. A project adds its own through
+`wp_cache_add_non_persistent_groups()`. No call on these groups contacts Memcached. The `cache-groups` module makes
+`counts` and `themes` persistent, so this table only applies to them when that module is disabled.
+
+| Call                           | Before                                            | 2.0.0                             |
+|--------------------------------|---------------------------------------------------|-----------------------------------|
+| `add()` on an existing key     | Overwrites it, returns `true`                     | Leaves it, returns `false`        |
+| `delete()` on a missing key    | `true`                                            | `false`                           |
+| `get()` of a stored `null`     | `false`, `$found` is `false`                      | `null`, `$found` is `true`        |
+| `incr()`                       | Ignores the runtime value and writes to Memcached | Increments the runtime value      |
+| `decr()`                       | `false`                                           | The decremented runtime value     |
+| `replace()` on an existing key | `false`                                           | Replaces it, returns `true`       |
+| `set_multiple()`               | Stores the values, returns `false` for each key   | Returns `true` for each key       |
+| `delete_multiple()`            | `false` for every key                             | `true` for each key which existed |
+| `get_multiple()` with `$force` | Loses the value                                   | Returns the runtime value         |
+
+Code calling `add()` to overwrite a value in a non-persistent group must call `set()` instead.
+
+Done when no `wp_cache_add()` call overwrites a value in a non-persistent group, no caller compares a result with a
+**Before** value, and the project's `phpunit` passes.

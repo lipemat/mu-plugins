@@ -9,7 +9,7 @@ namespace Lipe\Mu\Cache;
  * Loaded manually by `object-cache/base.php` because the drop-in runs
  * before the Composer autoloader is registered.
  *
- * @version 3.0.0
+ * @version 3.1.0
  */
 
 /**
@@ -182,6 +182,18 @@ abstract class Object_Cache_Base {
 	 */
 	final public function remove_non_persistent_groups( string|array $groups ): void {
 		$this->no_cache_groups = \array_diff_key( $this->no_cache_groups, \array_flip( (array) $groups ) );
+	}
+
+
+	/**
+	 * Whether a group only lasts for the current request.
+	 *
+	 * @param string $group - Where the cache contents are grouped.
+	 *
+	 * @return bool
+	 */
+	final public function is_non_persistent_group( string $group ): bool {
+		return isset( $this->no_cache_groups[ $this->normalize_group( $group ) ] );
 	}
 
 

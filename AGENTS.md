@@ -51,7 +51,8 @@ would run it outside WordPress, from this package's own phpunit and phpstan boot
 ## Rules
 
 Cache logic (cloning, stats, runtime cache, return values) belongs in `Object_Cache_Base` or `StoreOperations`, never in
-a store. A store receives built keys and only moves values; `Memcached_Store` is the only class which calls
+a store. A non-persistent group returns what a persistent group would, from the runtime cache alone: no call on one may
+contact the store. A store receives built keys and only moves values; `Memcached_Store` is the only class which calls
 `\Memcached`. Stores implement an interface because the PHPStan rules only allow `Object_Cache_Base` to be extended.
 
 Every global function a module declares is listed against that module in `load.php`, which checks the names with
