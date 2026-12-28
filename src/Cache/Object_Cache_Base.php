@@ -9,7 +9,7 @@ namespace Lipe\Mu\Cache;
  * Loaded manually by `object-cache/base.php` because the drop-in runs
  * before the Composer autoloader is registered.
  *
- * @version 4.0.0
+ * @version 4.0.1
  */
 
 /**
@@ -35,6 +35,11 @@ abstract class Object_Cache_Base {
 	 * Matching `%` too keeps an id of `a%20b` apart from `a b`.
 	 */
 	private const string ENCODED = '/[\x00-\x20\x7F%]/';
+
+	/**
+	 * The characters `ENCODED` matches, which are faster to look for than to replace.
+	 */
+	private const string ENCODED_CHARACTERS = "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0A\x0B\x0C\x0D\x0E\x0F\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1A\x1B\x1C\x1D\x1E\x1F\x20\x7F%";
 
 	/**
 	 * Default expiration when `0` is passed as items not
@@ -180,10 +185,11 @@ abstract class Object_Cache_Base {
 	 * @return bool
 	 */
 	private function is_read_from_runtime( string $key, string $group, bool $force ): bool {
-		if ( $this->is_non_persistent_group( $group ) ) {
-			return \array_key_exists( $key, $this->cache );
+		// Most reads end here, so the group is only checked when it matters.
+		if ( ! $force && isset( $this->cache[ $key ] ) ) {
+			return true;
 		}
-		return ! $force && isset( $this->cache[ $key ] );
+		return \array_key_exists( $key, $this->cache ) && $this->is_non_persistent_group( $group );
 	}
 
 
@@ -295,9 +301,8 @@ abstract class Object_Cache_Base {
 
 
 	/**
-	 * If a value does not exist in the cache we can't increment
-	 * it, so we add it first. Stores do nothing when add is
-	 * called on an existing key.
+	 * Stores cannot increment a missing key, so it is added at 0 when
+	 * incrementing fails. Adding does nothing to an existing key.
 	 *
 	 * @param int|string $id     - What the contents in the cache are called.
 	 * @param int        $offset - Count to increment.
@@ -312,8 +317,11 @@ abstract class Object_Cache_Base {
 		}
 
 		$this->statistics->timer_start();
-		$this->store->add( $key, 0, $group );
 		$value = $this->store->increment( $key, $offset, $group );
+		// A negative offset is always refused, so trying again would only repeat the warning.
+		if ( false === $value && $this->store->add( $key, 0, $group ) ) {
+			$value = $offset >= 0 ? $this->store->increment( $key, $offset, $group ) : false;
+		}
 		$this->statistics->record( Stats::STAT_INCR, $group, $id, $this->statistics->timer_stop() );
 		if ( \is_int( $value ) ) {
 			$this->store_runtime( $key, $value );
@@ -769,7 +777,10 @@ abstract class Object_Cache_Base {
 	 */
 	final public function key( int|string|float $id, string $group = self::DEFAULT_GROUP ): string {
 		$group = $this->normalize_group( $group );
-		$name = \preg_replace_callback( self::ENCODED, fn( array $matches ) => \rawurlencode( $matches[0] ), "{$group}:{$id}" );
+		$name = "{$group}:{$id}";
+		if ( \is_string( \strpbrk( $name, self::ENCODED_CHARACTERS ) ) ) {
+			$name = \preg_replace_callback( self::ENCODED, fn( array $matches ) => \rawurlencode( $matches[0] ), $name );
+		}
 
 		$prefix = $this->get_prefix( $group );
 		// Don't flush the `last_changed` group.

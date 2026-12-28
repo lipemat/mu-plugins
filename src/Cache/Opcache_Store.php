@@ -13,7 +13,7 @@ namespace Lipe\Mu\Cache;
  * Loaded manually by `object-cache/base.php` because the drop-in runs
  * before the Composer autoloader is registered.
  *
- * @version 1.1.0
+ * @version 1.1.1
  *
  * @phpstan-import-type ITEM from MemcachedStandIn
  * @phpstan-import-type NEW_ITEM from MemcachedStandIn
@@ -23,8 +23,6 @@ final class Opcache_Store implements Store {
 		add as private add_item;
 		decrement as private decrement_item;
 		delete as private delete_item;
-		get as private get_item;
-		get_multiple as private get_items;
 		increment as private increment_item;
 		replace as private replace_item;
 		set as private set_item;
@@ -109,35 +107,6 @@ final class Opcache_Store implements Store {
 	}
 
 
-	public function get( string $key, string $group, ?bool &$found = null ): mixed {
-		$value = $this->get_item( $key, $group, $is_found );
-		$found = true === $is_found;
-		if ( ! $found ) {
-			$this->delete_expired( $key, $group );
-		}
-		return $value;
-	}
-
-
-	/**
-	 * @param string[] $keys  - Built cache keys.
-	 * @param string   $group - Where the cache contents are grouped.
-	 *
-	 * @return array<string, mixed>|false `false` when every key is refused.
-	 */
-	public function get_multiple( array $keys, string $group ): array|false {
-		$values = $this->get_items( $keys, $group );
-		if ( \is_array( $values ) ) {
-			foreach ( $keys as $key ) {
-				if ( ! \array_key_exists( $key, $values ) ) {
-					$this->delete_expired( $key, $group );
-				}
-			}
-		}
-		return $values;
-	}
-
-
 	public function increment( string $key, int $offset, string $group ): int|false {
 		return $this->with_lock( $key, function() use ( $key, $offset, $group ): int|false {
 			return $this->increment_item( $key, $offset, $group );
@@ -211,6 +180,24 @@ final class Opcache_Store implements Store {
 
 
 	/**
+	 * Get an item which has not expired, deleting one which has.
+	 *
+	 * @param string $key   - Built cache key.
+	 * @param string $group - Where the cache contents are grouped.
+	 *
+	 * @phpstan-return ITEM|null
+	 */
+	private function find_current( string $key, string $group ): ?array {
+		$item = $this->find( $key, $group );
+		if ( \is_array( $item ) && $this->rules->is_expired( $item['expires_at'] ) ) {
+			$this->delete_expired( $key, $group );
+			return null;
+		}
+		return $item;
+	}
+
+
+	/**
 	 * Whether the file of an item outlived it.
 	 *
 	 * @param string $key   - Built cache key.
@@ -231,12 +218,11 @@ final class Opcache_Store implements Store {
 	 * @param string $group - Where the cache contents are grouped.
 	 */
 	private function delete_expired( string $key, string $group ): void {
-		if ( ! $this->has_expired( $key, $group ) ) {
-			return;
-		}
-		$this->with_lock( $key, function() use ( $key, $group ): bool {
+		$this->with_lock( $key, function() use ( $key, $group ): void {
 			// Another request may have replaced the item by now.
-			return $this->has_expired( $key, $group ) && $this->delete_item( $key, $group );
+			if ( $this->has_expired( $key, $group ) ) {
+				$this->remove( $key, $group );
+			}
 		}, false );
 	}
 
@@ -284,12 +270,15 @@ final class Opcache_Store implements Store {
 	 */
 	private function acquire( int $number, bool $wait ): bool {
 		$file = new \SplFileInfo( $this->directory . '/' . $number . self::LOCK_SUFFIX );
-		// Network drives only lock writable files, but another system user may own this one.
-		$mode = $file->isFile() && ! $file->isWritable() ? 'rb' : 'cb';
 		try {
-			$lock = $file->openFile( $mode );
+			$lock = $file->openFile( 'cb' );
 		} catch ( \RuntimeException ) {
-			return false;
+			// Another system user may own the file. Network drives only lock writable ones, so this goes last.
+			try {
+				$lock = $file->openFile( 'rb' );
+			} catch ( \RuntimeException ) {
+				return false;
+			}
 		}
 		$operation = $wait ? LOCK_EX : LOCK_EX | LOCK_NB;
 		if ( ! $lock->flock( $operation ) ) {
@@ -360,7 +349,9 @@ final class Opcache_Store implements Store {
 		if ( \is_string( $previous ) ) {
 			$this->delete_file( $previous );
 		}
-		$this->delete_file( $temp );
+		if ( ! $is_saved ) {
+			$this->delete_file( $temp );
+		}
 		return $is_saved;
 	}
 

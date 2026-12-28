@@ -88,6 +88,25 @@ final class Cache_Results_Memcached_Test extends \Object_Cache_TestCase {
 	}
 
 
+	public function test_incr_missing_key_by_negative_offset_warns_once(): void {
+		$warnings = 0;
+		\set_error_handler( function() use ( &$warnings ): bool {
+			++ $warnings;
+			return true;
+		} );
+
+		try {
+			$result = $this->object_cache->incr( 'absent', - 1, self::GROUP );
+		} finally {
+			\restore_error_handler();
+		}
+
+		$this->assertFalse( $result, 'A negative offset is refused.' );
+		$this->assertSame( 1, $warnings, 'The refused offset is not tried again.' );
+		$this->assertSame( 0, $this->object_cache->get( 'absent', self::GROUP ), 'The missing key is still added.' );
+	}
+
+
 	public function test_decr_non_numeric_string_keeps_cached_value(): void {
 		$this->object_cache->set( 'name', 'brodeur', self::GROUP );
 
