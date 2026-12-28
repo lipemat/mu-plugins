@@ -9,7 +9,7 @@ namespace Lipe\Mu\Cache;
  * Loaded manually by `object-cache/base.php` because the drop-in runs
  * before the Composer autoloader is registered.
  *
- * @version 3.1.1
+ * @version 3.1.2
  */
 
 /**
@@ -30,19 +30,11 @@ abstract class Object_Cache_Base {
 	private const string WHITESPACE = " \t\n\v\f\r";
 
 	/**
-	 * Percent-encoding for whitespace, valid in file names and Memcached keys.
+	 * Spaces and control characters, which Memcached keys cannot hold.
 	 *
-	 * Encoding `%` too keeps an id of `a%20b` apart from `a b`.
+	 * Matching `%` too keeps an id of `a%20b` apart from `a b`.
 	 */
-	private const array ENCODED = [
-		'%'  => '%25',
-		' '  => '%20',
-		"\t" => '%09',
-		"\n" => '%0A',
-		"\v" => '%0B',
-		"\f" => '%0C',
-		"\r" => '%0D',
-	];
+	private const string ENCODED = '/[\x00-\x20\x7F%]/';
 
 	/**
 	 * Default expiration when `0` is passed as items not
@@ -237,10 +229,7 @@ abstract class Object_Cache_Base {
 	 */
 	final public function key( int|string|float $id, string $group = self::DEFAULT_GROUP ): string {
 		$group = $this->normalize_group( $group );
-		$name = "{$group}:{$id}";
-		if ( \is_string( \strpbrk( $name, self::WHITESPACE . '%' ) ) ) {
-			$name = \strtr( $name, self::ENCODED );
-		}
+		$name = \preg_replace_callback( self::ENCODED, fn( array $matches ) => \rawurlencode( $matches[0] ), "{$group}:{$id}" );
 
 		$prefix = $this->get_prefix( $group );
 		// Don't flush the `last_changed` group.

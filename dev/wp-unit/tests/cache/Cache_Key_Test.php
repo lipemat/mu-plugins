@@ -102,7 +102,7 @@ final class Cache_Key_Test extends \Object_Cache_TestCase {
 
 
 	#[DataProvider( 'providerIds' )]
-	public function test_key_encodes_whitespace( int|string|float $id, string $group, string $expected, string $message ): void {
+	public function test_key_encodes_whitespace_and_control_characters( int|string|float $id, string $group, string $expected, string $message ): void {
 		$this->seed_last_flushed( $group, self::LAST_FLUSHED );
 
 		$key = $this->object_cache->key( $id, $group );
@@ -133,6 +133,18 @@ final class Cache_Key_Test extends \Object_Cache_TestCase {
 		$values = $this->object_cache->get_multiple( [ $first, $second ], self::GROUP );
 
 		$this->assertSame( [ $first => 'first', $second => 'second' ], $values, $message );
+	}
+
+
+	public function test_id_with_null_byte_leaves_other_values_readable(): void {
+		$this->object_cache->set( 'other', 'other value', self::GROUP );
+
+		$result = $this->object_cache->set( "a\0b", 'value', self::GROUP );
+		$this->object_cache->flush_runtime();
+
+		$this->assertTrue( $result, 'The value is stored.' );
+		$this->assertSame( 'value', $this->object_cache->get( "a\0b", self::GROUP ), 'The value is read back.' );
+		$this->assertSame( 'other value', $this->object_cache->get( 'other', self::GROUP ), 'The next read returns its own value.' );
 	}
 
 
@@ -240,6 +252,21 @@ final class Cache_Key_Test extends \Object_Cache_TestCase {
 				'second'  => 'a:20b',
 				'message' => 'An encoded space is not another symbol.',
 			],
+			'control and code'   => [
+				'first'   => "a\x01b",
+				'second'  => 'a%01b',
+				'message' => 'An id holding the encoded form is not a control character.',
+			],
+			'null byte'          => [
+				'first'   => "a\0b",
+				'second'  => 'ab',
+				'message' => 'A null byte is not dropped.',
+			],
+			'control characters' => [
+				'first'   => "a\x7Fb",
+				'second'  => "a\x1Fb",
+				'message' => 'Each control character is its own id.',
+			],
 		];
 	}
 
@@ -337,6 +364,42 @@ final class Cache_Key_Test extends \Object_Cache_TestCase {
 				'group'    => self::GROUP,
 				'expected' => 'unit-tests:item%2520one',
 				'message'  => 'A percent sign is encoded, so it never reads as an encoded space.',
+			],
+			'null byte'          => [
+				'id'       => "a\0b",
+				'group'    => self::GROUP,
+				'expected' => 'unit-tests:a%00b',
+				'message'  => 'A null byte is encoded.',
+			],
+			'control character'  => [
+				'id'       => "a\x01b",
+				'group'    => self::GROUP,
+				'expected' => 'unit-tests:a%01b',
+				'message'  => 'A control character is encoded.',
+			],
+			'unit separator'     => [
+				'id'       => "a\x1Fb",
+				'group'    => self::GROUP,
+				'expected' => 'unit-tests:a%1Fb',
+				'message'  => 'The last control character before a space is encoded.',
+			],
+			'delete character'   => [
+				'id'       => "a\x7Fb",
+				'group'    => self::GROUP,
+				'expected' => 'unit-tests:a%7Fb',
+				'message'  => 'The delete character is encoded.',
+			],
+			'control in group'   => [
+				'id'       => 'item',
+				'group'    => "unit\x01tests",
+				'expected' => 'unit%01tests:item',
+				'message'  => 'A control character inside the group is encoded.',
+			],
+			'printable symbols'  => [
+				'id'       => '!"#$&\'()*+,-./:;<=>?@[\\]^_`{|}~',
+				'group'    => self::GROUP,
+				'expected' => 'unit-tests:!"#$&\'()*+,-./:;<=>?@[\\]^_`{|}~',
+				'message'  => 'Printable symbols are kept.',
 			],
 			'non-breaking space' => [
 				'id'       => "item\u{00A0}one",

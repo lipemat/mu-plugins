@@ -141,14 +141,15 @@ a persistent one which only lasts for the request. Search the project for code r
 | `get()` of a stored `-1`                   | `false`                                       | `-1`                                        |
 | `get_multiple()` of a stored `null`        | `false`, and the key reads as missing after   | `null`                                      |
 | Keys differing only by whitespace          | Share one value                               | Each has its own value                      |
+| Keys containing a control character        | Return altered values or fail                 | Work like any other key                     |
 | `delete_multiple()` with a missing key     | `16` for that key                             | `false` for that key                        |
 | `get()` after `decr()` on a missing key    | `false`, `$found` is `true`                   | `false`, `$found` is `false`                |
 | `incr()` which fails, as on a non-number   | Returns `0` and caches `0` for the request    | Returns `false` and leaves the cached value |
 | `decr()` which fails, as on a non-number   | Returns `false` and caches it for the request | Returns `false` and leaves the cached value |
 | Changing an object after its first read    | Changes the cached copy for the request       | Leaves the cached copy                      |
 
-The whitespace row applies to the OPcache handler too. Values stored under a key containing whitespace or `%` miss once
-after upgrading.
+The whitespace row applies to the OPcache handler too. On both handlers, values stored under a key containing
+whitespace, a control character, or `%` miss once after upgrading.
 
 The OPcache handler ends each file name with a hash of the key, so keys differing only by symbols or letter case no
 longer overwrite each other. Every stored value misses once after upgrading. Run `wp cache flush` to remove the old files.

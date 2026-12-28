@@ -98,12 +98,11 @@ pass on code which fails against Memcached. Values are gone when the process end
 `WP_Object_Cache` instance until `wp_cache_flush()`. `\Lipe\Mu\Cache\In_Memory_Store::reset()` empties the store without
 touching a handler's runtime cache.
 
-It differs from a server in four ways:
+It differs from a server in three ways:
 
 - There is one bucket. Servers per cache group and `WP_OBJECT_CACHE_COMPRESS` are ignored.
 - Nothing is evicted to free memory.
 - A negative `wp_cache_incr()` or `wp_cache_decr()` offset only warns while `WP_DEBUG` is on.
-- Keys containing control characters are refused, where Memcached returns garbled values.
 
 ### Security notes
 
