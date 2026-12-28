@@ -7,7 +7,7 @@ use PHPUnit\Framework\Attributes\RequiresMethod;
  * @author  Mat Lipe
  * @since   October 2018
  *
- * @version 1.1.0
+ * @version 1.1.1
  */
 class Cache_All_Test extends Object_Cache_TestCase {
 
@@ -67,7 +67,7 @@ class Cache_All_Test extends Object_Cache_TestCase {
 		$thirty = 60 * 60 * 24 * 30;
 		// 30 days and 1 second;
 		$over_30 = 60 * 60 * 24 * 30 + 1;
-		if ( ! class_exists( 'Memcached' ) || defined( 'OBJECT_CACHE_HANDLER' ) ) {
+		if ( 'Opcache' === PrivateAccess::in()->call_private_method( $this->object_cache, 'get_cache_type' ) ) {
 			// opcache result
 			$this->assertEquals( time() + $this->object_cache->default_expiration, call_private_method( $this->object_cache, 'convert_expire_time', [ 0 ] ) );
 			$this->assertEquals( time() + $this->object_cache->default_expiration, call_private_method( $this->object_cache, 'convert_expire_time', [ 0 ] ) );

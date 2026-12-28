@@ -2,6 +2,7 @@
 declare( strict_types=1 );
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * Values come back as stored and missing keys report as missing.
@@ -14,7 +15,7 @@ final class Cache_Results_Memcached_Test extends \Object_Cache_TestCase {
 	protected function setUp(): void {
 		parent::setUp();
 		if ( \method_exists( $this->object_cache, 'is_opcache_enabled' ) ) {
-			$this->markTestSkipped( 'Memcached handler only.' );
+			$this->markTestSkipped( 'The OPcache handler has no store.' );
 		}
 	}
 
@@ -102,5 +103,114 @@ final class Cache_Results_Memcached_Test extends \Object_Cache_TestCase {
 
 		$this->assertFalse( $result, 'A name cannot be decremented.' );
 		$this->assertSame( 'brodeur', $this->object_cache->get( 'name', self::GROUP ), 'The cached value is left alone.' );
+	}
+
+
+	public function test_value_survives_new_handler(): void {
+		$this->object_cache->set( 'item', 'stored', self::GROUP );
+
+		$value = ( new \WP_Object_Cache() )->get( 'item', self::GROUP );
+
+		$this->assertSame( 'stored', $value );
+	}
+
+
+	public function test_flush_reaches_new_handler(): void {
+		$this->object_cache->set( 'item', 'stored', self::GROUP );
+		$before = ( new \WP_Object_Cache() )->get( 'item', self::GROUP );
+
+		$this->object_cache->flush();
+		( new \WP_Object_Cache() )->get( 'item', self::GROUP, false, $found );
+
+		$this->assertSame( 'stored', $before, 'The value is stored before the flush.' );
+		$this->assertFalse( $found, 'The value is gone.' );
+	}
+
+
+	/**
+	 * @param \Closure( \WP_Object_Cache, object ): void $write
+	 */
+	#[DataProvider( 'providerObjectWrites' )]
+	public function test_object_changed_after_write_keeps_cached_copy( \Closure $write, string $message ): void {
+		$object = (object) [ 'name' => 'stored' ];
+		$write( $this->object_cache, $object );
+
+		$object->name = 'changed';
+
+		$this->assertSame( 'stored', $this->object_cache->get( 'item', self::GROUP )->name, "Runtime cache: {$message}" );
+		$this->assertSame( 'stored', $this->object_cache->get( 'item', self::GROUP, true )->name, "Store: {$message}" );
+	}
+
+
+	/**
+	 * @param \Closure( \WP_Object_Cache ): object $read
+	 */
+	#[DataProvider( 'providerObjectReads' )]
+	public function test_object_changed_after_read_keeps_cached_copy( \Closure $read, string $message ): void {
+		$this->object_cache->set( 'item', (object) [ 'name' => 'stored' ], self::GROUP );
+		$this->object_cache->flush_runtime();
+		$from_store = $read( $this->object_cache );
+		$from_store->name = 'changed';
+
+		$from_runtime = $read( $this->object_cache );
+		$from_runtime->name = 'changed again';
+
+		$this->assertSame( 'stored', $this->object_cache->get( 'item', self::GROUP )->name, "Runtime cache: {$message}" );
+		$this->assertSame( 'stored', $this->object_cache->get( 'item', self::GROUP, true )->name, "Store: {$message}" );
+	}
+
+
+	/**
+	 * @return array<string, array{write: \Closure( \WP_Object_Cache, object ): void, message: string}>
+	 */
+	public static function providerObjectWrites(): array {
+		return [
+			'set'          => [
+				'write'   => function( \WP_Object_Cache $cache, object $value ): void {
+					$cache->set( 'item', $value, self::GROUP );
+				},
+				'message' => '`set()` stores its own copy.',
+			],
+			'add'          => [
+				'write'   => function( \WP_Object_Cache $cache, object $value ): void {
+					$cache->add( 'item', $value, self::GROUP );
+				},
+				'message' => '`add()` stores its own copy.',
+			],
+			'replace'      => [
+				'write'   => function( \WP_Object_Cache $cache, object $value ): void {
+					$cache->set( 'item', 'old', self::GROUP );
+					$cache->replace( 'item', $value, self::GROUP );
+				},
+				'message' => '`replace()` stores its own copy.',
+			],
+			'set_multiple' => [
+				'write'   => function( \WP_Object_Cache $cache, object $value ): void {
+					$cache->set_multiple( [ 'item' => $value ], self::GROUP );
+				},
+				'message' => '`set_multiple()` stores its own copy.',
+			],
+		];
+	}
+
+
+	/**
+	 * @return array<string, array{read: \Closure( \WP_Object_Cache ): object, message: string}>
+	 */
+	public static function providerObjectReads(): array {
+		return [
+			'get'          => [
+				'read'    => function( \WP_Object_Cache $cache ): object {
+					return $cache->get( 'item', self::GROUP );
+				},
+				'message' => '`get()` returns a copy.',
+			],
+			'get_multiple' => [
+				'read'    => function( \WP_Object_Cache $cache ): object {
+					return $cache->get_multiple( [ 'item' ], self::GROUP )['item'];
+				},
+				'message' => '`get_multiple()` returns a copy.',
+			],
+		];
 	}
 }

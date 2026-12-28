@@ -7,7 +7,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
- * Memcached round trips counted in the object cache stats.
+ * Store round trips counted in the object cache stats.
  */
 #[CoversClass( \WP_Object_Cache::class )]
 final class Cache_Round_Trip_Stats_Memcached_Test extends \Object_Cache_TestCase {
@@ -19,7 +19,7 @@ final class Cache_Round_Trip_Stats_Memcached_Test extends \Object_Cache_TestCase
 	public function set_up(): void {
 		parent::set_up();
 		if ( \method_exists( $this->object_cache, 'is_opcache_enabled' ) ) {
-			$this->markTestSkipped( 'Memcached handler only.' );
+			$this->markTestSkipped( 'The OPcache handler has no store.' );
 		}
 	}
 

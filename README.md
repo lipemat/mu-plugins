@@ -76,12 +76,34 @@ never from a request, the database, or any other untrusted source.
 
 `object-cache/base.php` declares the `wp_cache_*` functions and picks a handler:
 
-1. `OBJECT_CACHE_HANDLER`, when defined, is required as-is.
+1. `OBJECT_CACHE_HANDLER`, when defined, is required as-is. A bare file name such as `memcached.php` resolves to
+   `object-cache/`.
 2. `object-cache/memcached.php`, when the `Memcached` class exists.
 3. `object-cache/opcache.php` otherwise.
 
-The Memcached handler's cache logic lives in `src/Cache/` and reads and writes through a `Store`. Only
-`Memcached_Store` talks to a server.
+The cache logic of the Memcached and in-memory handlers lives in `src/Cache/` and reads and writes through a `Store`.
+Only `Memcached_Store` talks to a server.
+
+### In-memory handler for tests
+
+`object-cache/in-memory.php` keeps values in the PHP process, so a test suite runs without a Memcached server and leaves
+the caches of local sites alone. It is only used when selected in the test configuration:
+
+```php
+define( 'OBJECT_CACHE_HANDLER', 'in-memory.php' );
+```
+
+It returns what a real server would, including its value and key limits, expirations, and counting rules, so tests do not
+pass on code which fails against Memcached. Values are gone when the process ends, and are shared by every
+`WP_Object_Cache` instance until `wp_cache_flush()`. `\Lipe\Mu\Cache\In_Memory_Store::reset()` empties the store without
+touching a handler's runtime cache.
+
+It differs from a server in four ways:
+
+- There is one bucket. Servers per cache group and `WP_OBJECT_CACHE_COMPRESS` are ignored.
+- Nothing is evicted to free memory.
+- A negative `wp_cache_incr()` or `wp_cache_decr()` offset only warns while `WP_DEBUG` is on.
+- Keys containing control characters are refused, where Memcached returns garbled values.
 
 ### Security notes
 
@@ -98,6 +120,20 @@ document root.
 **Only known classes are persisted.** `var_export()` renders an unrecognised object as `\Some\Class::__set_state(…)`,
 which the next read would execute. Values containing any class outside `lipe/mu/object-cache/set-state-map` stay in the
 runtime cache and are never written to disk. Extend the map to both allow a class and describe how to rebuild it.
+
+## Running the tests
+
+Every handler shares one suite. Run `phpunit` from `dev/wp-unit/` once per handler, one after another because the runs
+share a database:
+
+```bash
+OBJECT_CACHE_HANDLER=memcached.php phpunit
+OBJECT_CACHE_HANDLER=opcache.php phpunit
+OBJECT_CACHE_HANDLER=in-memory.php phpunit
+```
+
+The Memcached run includes `Store_Parity_Test`, which makes the same calls on a real server and on the in-memory store,
+and fails when no server is reachable. The pre-commit hook does all three runs.
 
 ## Requirements
 

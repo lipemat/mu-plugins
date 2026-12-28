@@ -4,7 +4,8 @@ declare( strict_types=1 );
 /**
  * Object Cache switch.
  *
- * Allow us to use either Memcached or Opcache based on what we have available.
+ * Allow us to use either Memcached or Opcache based on what we have available,
+ * or whichever handler `OBJECT_CACHE_HANDLER` names.
  *
  * @notice  If storing lots of big objects, the Opcache is actually faster.
  *         Otherwise, Memcached is preferred.
@@ -15,7 +16,7 @@ declare( strict_types=1 );
  *
  * @see     stubs/object-cache.php
  *
- * @version 8.3.0
+ * @version 8.4.0
  */
 
 // Stop direct access
@@ -42,6 +43,8 @@ require_once __DIR__ . '/../src/Cache/Object_Cache_Base.php';
 require_once __DIR__ . '/../src/Cache/Store.php';
 require_once __DIR__ . '/../src/Cache/StoreOperations.php';
 require_once __DIR__ . '/../src/Cache/Memcached_Store.php';
+require_once __DIR__ . '/../src/Cache/Memcached_Rules.php';
+require_once __DIR__ . '/../src/Cache/In_Memory_Store.php';
 
 /**
  * Adds data to the cache, if the cache key does not already exist.

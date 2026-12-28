@@ -9,6 +9,8 @@ use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 
 /**
  * Server configuration and per group buckets of the Memcached store.
+ *
+ * Runs with the Memcached handler, so the other handlers never open a connection.
  */
 #[CoversClass( Memcached_Store::class )]
 #[RequiresPhpExtension( 'memcached' )]
@@ -19,6 +21,13 @@ final class Memcached_Store_Test extends \WP_UnitTestCase {
 	private const string BUCKET_GROUP   = 'unit-tests-bucket';
 	private const string KEY            = 'unit-tests:memcached-store';
 
+
+	public static function setUpBeforeClass(): void {
+		parent::setUpBeforeClass();
+		if ( 'Memcached' !== PrivateAccess::in()->call_private_method( \WP_Object_Cache::instance(), 'get_cache_type' ) ) {
+			self::markTestSkipped( 'Covered by the run on the Memcached handler.' );
+		}
+	}
 
 	protected function tearDown(): void {
 		Memcached_Store::factory( [ self::SERVER ], false )->delete( self::KEY, self::GROUP );

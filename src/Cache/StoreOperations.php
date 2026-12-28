@@ -13,7 +13,7 @@ namespace Lipe\Mu\Cache;
  * Loaded manually by `object-cache/base.php` because the drop-in runs
  * before the Composer autoloader is registered.
  *
- * @version 2.0.0
+ * @version 2.1.0
  *
  * @phpstan-require-extends Object_Cache_Base
  */
@@ -73,18 +73,14 @@ trait StoreOperations {
 	/**
 	 * Read a runtime value as the number Memcached would count from.
 	 *
-	 * Memcached counts unsigned digits, up to the first space.
-	 *
 	 * @param string $key - Built cache key.
 	 *
-	 * @return int|false `false` when the value cannot be counted.
+	 * @return int|null `null` when the value cannot be counted.
 	 */
-	private function get_runtime_count( string $key ): int|false {
+	private function get_runtime_count( string $key ): ?int {
 		$value = $this->cache[ $key ] ?? false;
-		if ( \is_scalar( $value ) && 1 === \preg_match( '/^\s*\+?(\d+)(?!\S)/', (string) $value, $matches ) ) {
-			return (int) $matches[1];
-		}
-		return false;
+		$rules = Memcached_Rules::factory();
+		return \is_scalar( $value ) ? $rules->get_count( $rules->get_payload( $value ) ) : null;
 	}
 
 
@@ -250,7 +246,7 @@ trait StoreOperations {
 		}
 		$count = $this->get_runtime_count( $key );
 		if ( \is_int( $count ) && $offset >= 0 ) {
-			$count = $count > PHP_INT_MAX - $offset ? PHP_INT_MAX : $count + $offset;
+			$count = Memcached_Rules::factory()->increment( $count, $offset );
 			$this->store_runtime( $key, $count );
 
 			return $count;
@@ -271,7 +267,7 @@ trait StoreOperations {
 	private function decr_runtime( string $key, int $offset ): int|false {
 		$count = $this->get_runtime_count( $key );
 		if ( \is_int( $count ) && $offset >= 0 ) {
-			$count = $count > $offset ? $count - $offset : 0;
+			$count = Memcached_Rules::factory()->decrement( $count, $offset );
 			$this->store_runtime( $key, $count );
 
 			return $count;
@@ -368,7 +364,7 @@ trait StoreOperations {
 			$elapsed = $this->statistics->timer_stop();
 			$this->statistics->increment( Stats::COUNTER_GET );
 			if ( $found ) {
-				$this->store_runtime( $key, $value );
+				$this->store_runtime( $key, \is_object( $value ) ? clone $value : $value );
 				$this->statistics->record( Stats::STAT_EXTERNAL, $group, $id, $elapsed, $value );
 			} else {
 				$this->store_runtime_miss( $key );
@@ -464,7 +460,7 @@ trait StoreOperations {
 			foreach ( $keys_to_get as $key => $id ) {
 				if ( \is_array( $results ) && \array_key_exists( $key, $results ) ) {
 					$this->statistics->record( Stats::STAT_EXTERNAL, $group, $id );
-					$this->store_runtime( $key, $results[ $key ] );
+					$this->store_runtime( $key, \is_object( $results[ $key ] ) ? clone $results[ $key ] : $results[ $key ] );
 					$return[ $key ] = $results[ $key ];
 				} else {
 					$this->statistics->record( Stats::STAT_MISS, $group, $id );

@@ -29,9 +29,11 @@ would run it outside WordPress, from this package's own phpunit and phpstan boot
     - `declares` — the global function names it declares.
     - `installing` — optional, default `false`. `true` loads the module during `wp_installing()`, for API modules a
       theme calls (`escape`, `memoize`, `template-crumbs`) and for hooks which must also apply during an install (`disable-core-features`). `LIPE_MU_DISABLED_MODULES` still applies.
-- `object-cache/` — `base.php` declares the `wp_cache_*` functions and requires a handler; `memcached.php` and
-  `opcache.php` each declare a global `WP_Object_Cache` which can be constructed without arguments, because `wp-unit`
-  builds a new one for every test. `memcached.php` only picks its store; `opcache.php` still carries its own operations.
+- `object-cache/` — `base.php` declares the `wp_cache_*` functions and requires a handler; `memcached.php`,
+  `opcache.php`, and `in-memory.php` each declare a global `WP_Object_Cache` which can be constructed without arguments,
+  because `wp-unit` builds a new one for every test. `memcached.php` and `in-memory.php` only pick their store;
+  `opcache.php` still carries its own operations. `in-memory.php` is for test suites and only loads when
+  `OBJECT_CACHE_HANDLER` names it.
 - `stubs/` — the two files a consuming project copies and owns.
 - `dev/stubs/stubs.php` — symbols phpstan cannot discover on its own, reached through `scanFiles` and never loaded at
   runtime. `load.php` is analysed, but phpstan only picks up a `define()` whose value is a constant expression, so a
@@ -39,7 +41,8 @@ would run it outside WordPress, from this package's own phpunit and phpstan boot
 - `src/Cache/` — the `ObjectCache` interface, `Object_Cache_Base` holding the keys, groups, and runtime cache of every
   handler, `StoreOperations` holding every operation of a handler which keeps its values in a `Store`, `Groups` holding one
   prefix's `group_last_flushed` values, `GroupsBatchLastFlushed` for handlers which preload every `group_last_flushed` key of a
-  prefix in one round trip, the `Store` interface with its `Memcached_Store`, and `Stats` recording operation stats while `WP_DEBUG` is on. The cache keeps
+  prefix in one round trip, the `Store` interface with its `Memcached_Store` and `In_Memory_Store`, `Memcached_Rules` holding the server's limits,
+  expirations, and counting for stores without a server, and `Stats` recording operation stats while `WP_DEBUG` is on. The cache keeps
   `cache_hits`, `cache_misses`, and `stats` as public properties because Query Monitor reads them with
   `get_object_vars()`.
 - `css/` — Sass sources beside their committed `.css` and `.css.map` output. No build step runs on install, so a
@@ -53,7 +56,7 @@ would run it outside WordPress, from this package's own phpunit and phpstan boot
 Cache logic (cloning, stats, runtime cache, return values) belongs in `Object_Cache_Base` or `StoreOperations`, never in
 a store. A non-persistent group returns what a persistent group would, from the runtime cache alone: no call on one may
 contact the store. A store receives built keys and only moves values; `Memcached_Store` is the only class which calls
-`\Memcached`. Stores implement an interface because the PHPStan rules only allow `Object_Cache_Base` to be extended.
+`\Memcached`, and `Memcached_Rules` never may, because OPcache runs where the extension is missing. Stores implement an interface because the PHPStan rules only allow `Object_Cache_Base` to be extended.
 
 Every global function a module declares is listed against that module in `load.php`, which checks the names with
 `\function_exists()` before requiring the file and skips the whole module when one is taken. The check lives there
@@ -75,7 +78,10 @@ so a value is written only when every object inside it appears in `get_set_state
 ## Verification
 
 - `phpcs` and `phpstan` from the package root.
-- `phpunit` from `dev/wp-unit/`, once against Memcached and once with `OBJECT_CACHE_HANDLER` pointed at
-  `object-cache/opcache.php`, since the two handlers share the suite.
+- `phpunit` from `dev/wp-unit/`, once per handler with `OBJECT_CACHE_HANDLER` set to `memcached.php`, `opcache.php`, and
+  `in-memory.php`. The runs share a database, so never run two at once. The pre-commit hook does all three.
+- `Store_Parity_Test` compares each store with a real Memcached server during the `memcached.php` run. Add a case when a
+  store call or rule changes. The server is shared with local sites: never flush it, and send only keys a handler can
+  produce, because malformed keys corrupt the connection. Try anything else on a private instance on another port.
 - `yarn lint` and `yarn dist-sass` from the package root when anything under `css/` changed, with the recompiled
   output committed.

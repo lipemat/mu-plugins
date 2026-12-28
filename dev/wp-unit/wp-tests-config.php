@@ -14,8 +14,8 @@ if ( ! \defined( 'DOMAIN_CURRENT_SITE' ) ) {
 /**
  * Allows specifying a particular object cache to test against.
  *
- * Both handlers share this suite, so the run is repeated with this
- * pointed at `object-cache/opcache.php`.
+ * Every handler shares this suite, so the run is repeated with this set to
+ * `memcached.php`, `opcache.php` and `in-memory.php`.
  */
 if ( \is_string( \getenv( 'OBJECT_CACHE_HANDLER' ) ) && '' !== \getenv( 'OBJECT_CACHE_HANDLER' ) ) {
 	define( 'OBJECT_CACHE_HANDLER', \getenv( 'OBJECT_CACHE_HANDLER' ) );

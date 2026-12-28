@@ -19,7 +19,7 @@ final class Cache_Last_Flushed_Preload_Memcached_Test extends \Object_Cache_Test
 	public function set_up(): void {
 		parent::set_up();
 		if ( \method_exists( $this->object_cache, 'is_opcache_enabled' ) ) {
-			$this->markTestSkipped( 'Memcached handler only.' );
+			$this->markTestSkipped( 'The OPcache handler has no store.' );
 		}
 	}
 

@@ -18,7 +18,7 @@ final class Cache_Non_Persistent_Memcached_Test extends \Object_Cache_TestCase {
 	protected function setUp(): void {
 		parent::setUp();
 		if ( \method_exists( $this->object_cache, 'is_opcache_enabled' ) ) {
-			$this->markTestSkipped( 'Memcached handler only.' );
+			$this->markTestSkipped( 'The OPcache handler has no store.' );
 		}
 	}
 
@@ -461,6 +461,24 @@ final class Cache_Non_Persistent_Memcached_Test extends \Object_Cache_TestCase {
 					return self::count_from( $cache, $group, 5.5 );
 				},
 				'message' => 'A fraction cannot be counted.',
+			],
+			'count float as exponent'   => [
+				'calls'   => function( \WP_Object_Cache $cache, string $group ): array {
+					return self::count_from( $cache, $group, 1e6 );
+				},
+				'message' => 'Six trailing zeros are stored as an exponent.',
+			],
+			'count negative zero'       => [
+				'calls'   => function( \WP_Object_Cache $cache, string $group ): array {
+					return self::count_from( $cache, $group, '-0' );
+				},
+				'message' => 'Negative zero is still zero.',
+			],
+			'count before null byte'    => [
+				'calls'   => function( \WP_Object_Cache $cache, string $group ): array {
+					return self::count_from( $cache, $group, "7\0" );
+				},
+				'message' => 'A null byte ends the number.',
 			],
 			'count true'                => [
 				'calls'   => function( \WP_Object_Cache $cache, string $group ): array {

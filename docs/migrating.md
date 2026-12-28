@@ -145,6 +145,7 @@ a persistent one which only lasts for the request. Search the project for code r
 | `get()` after `decr()` on a missing key    | `false`, `$found` is `true`                   | `false`, `$found` is `false`                |
 | `incr()` which fails, as on a non-number   | Returns `0` and caches `0` for the request    | Returns `false` and leaves the cached value |
 | `decr()` which fails, as on a non-number   | Returns `false` and caches it for the request | Returns `false` and leaves the cached value |
+| Changing an object after its first read    | Changes the cached copy for the request       | Leaves the cached copy                      |
 
 The whitespace row applies to the OPcache handler too. Values stored under a key containing whitespace or `%` miss once
 after upgrading.

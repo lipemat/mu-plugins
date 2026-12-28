@@ -8,7 +8,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
- * A backend miss kept in the Memcached runtime cache.
+ * A store miss kept in the runtime cache.
  */
 #[CoversClass( \WP_Object_Cache::class )]
 final class Cache_Get_Miss_Memcached_Test extends \Object_Cache_TestCase {
@@ -18,7 +18,7 @@ final class Cache_Get_Miss_Memcached_Test extends \Object_Cache_TestCase {
 	public function set_up(): void {
 		parent::set_up();
 		if ( \method_exists( $this->object_cache, 'is_opcache_enabled' ) ) {
-			$this->markTestSkipped( 'Memcached handler only.' );
+			$this->markTestSkipped( 'The OPcache handler has no store.' );
 		}
 	}
 
@@ -83,6 +83,7 @@ final class Cache_Get_Miss_Memcached_Test extends \Object_Cache_TestCase {
 
 
 	public function test_get_unreachable_server_reports_not_found(): void {
+		$this->require_memcached_handler();
 		$cache = self::unreachable_cache();
 
 		$value = $cache->get( 'stored', self::GROUP, false, $found );
@@ -93,6 +94,7 @@ final class Cache_Get_Miss_Memcached_Test extends \Object_Cache_TestCase {
 
 
 	public function test_get_unreachable_server_counts_one_miss(): void {
+		$this->require_memcached_handler();
 		$cache = self::unreachable_cache();
 
 		$cache->get( 'stored', self::GROUP );
@@ -103,6 +105,7 @@ final class Cache_Get_Miss_Memcached_Test extends \Object_Cache_TestCase {
 
 
 	public function test_get_multiple_unreachable_server_counts_each_miss(): void {
+		$this->require_memcached_handler();
 		$cache = self::unreachable_cache();
 
 		$values = $cache->get_multiple( [ 'first', 'second' ], self::GROUP );
@@ -112,6 +115,15 @@ final class Cache_Get_Miss_Memcached_Test extends \Object_Cache_TestCase {
 		$this->assertSame( 2, $cache->cache_misses );
 	}
 
+
+	/**
+	 * Skip unless Memcached is under test, so the other handlers never open a connection.
+	 */
+	private function require_memcached_handler(): void {
+		if ( 'Memcached' !== PrivateAccess::in()->call_private_method( $this->object_cache, 'get_cache_type' ) ) {
+			$this->markTestSkipped( 'Covered by the run on the Memcached handler.' );
+		}
+	}
 
 	/**
 	 * Cache whose only server refuses connections, leaving the global cache alone.
@@ -129,7 +141,7 @@ final class Cache_Get_Miss_Memcached_Test extends \Object_Cache_TestCase {
 
 
 	/**
-	 * Write `late` straight to Memcached, bypassing this request's runtime cache.
+	 * Write `late` straight to the store, bypassing this request's runtime cache.
 	 */
 	private static function store_late_in_backend( \WP_Object_Cache $cache, int|bool $value ): void {
 		$store = PrivateAccess::in()->get_private_property( $cache, 'store' );
