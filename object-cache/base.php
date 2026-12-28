@@ -1,4 +1,5 @@
-<?php
+<?php /** @noinspection AutoloadingIssuesInspection */
+//phpcs:disable WordPress.NamingConventions.PrefixAllGlobals, WordPress.WP.GlobalVariablesOverride.Prohibited, PSR1.Classes.ClassDeclaration.MissingNamespace, Universal.Files.SeparateFunctionsFromOO.Mixed
 declare( strict_types=1 );
 
 /**
@@ -19,9 +20,29 @@ declare( strict_types=1 );
  * @version 8.6.0
  */
 
+use Lipe\Mu\Cache\In_Memory_Store;
+use Lipe\Mu\Cache\Locked_Store;
+use Lipe\Mu\Cache\Memcached_Store;
+use Lipe\Mu\Cache\Object_Cache_Base;
+use Lipe\Mu\Cache\ObjectCache;
+
 // Stop direct access
 if ( ! \defined( 'ABSPATH' ) ) {
 	exit;
+}
+if ( ! \defined( 'WP_OBJECT_CACHE_COMPRESS' ) ) {
+	\define( 'WP_OBJECT_CACHE_COMPRESS', false );
+}
+if ( ! \defined( 'WP_CACHE_DIR' ) ) {
+	\define( 'WP_CACHE_DIR', WP_CONTENT_DIR . DIRECTORY_SEPARATOR . 'cache' );
+}
+// For specifying a handler.
+if ( ! \defined( 'OBJECT_CACHE_HANDLER' ) ) {
+	if ( \class_exists( 'Memcached' ) ) {
+		\define( 'OBJECT_CACHE_HANDLER', __DIR__ . '/memcached.php' );
+	} else {
+		\define( 'OBJECT_CACHE_HANDLER', __DIR__ . '/opcache.php' );
+	}
 }
 
 /**
@@ -36,7 +57,6 @@ if ( ! \defined( 'WP_CACHE_KEY_SALT' ) ) {
 }
 
 require_once __DIR__ . '/../src/Cache/ObjectCache.php';
-require_once __DIR__ . '/../src/Cache/GroupsBatchLastFlushed.php';
 require_once __DIR__ . '/../src/Cache/Groups.php';
 require_once __DIR__ . '/../src/Cache/Stats.php';
 require_once __DIR__ . '/../src/Cache/Object_Cache_Base.php';
@@ -44,7 +64,7 @@ require_once __DIR__ . '/../src/Cache/Store.php';
 require_once __DIR__ . '/../src/Cache/Memcached_Store.php';
 require_once __DIR__ . '/../src/Cache/Memcached_Rules.php';
 require_once __DIR__ . '/../src/Cache/BatchWrites.php';
-require_once __DIR__ . '/../src/Cache/ServerOperations.php';
+require_once __DIR__ . '/../src/Cache/MemcachedStandIn.php';
 require_once __DIR__ . '/../src/Cache/In_Memory_Store.php';
 require_once __DIR__ . '/../src/Cache/Opcache_Store.php';
 require_once __DIR__ . '/../src/Cache/Locked_Store.php';
@@ -301,11 +321,31 @@ function wp_cache_supports( string $feature ): bool {
 	], true );
 }
 
-// For specifying a handler.
-if ( \defined( 'OBJECT_CACHE_HANDLER' ) ) {
-	require OBJECT_CACHE_HANDLER;
-} elseif ( \class_exists( 'Memcached' ) ) {
-	require __DIR__ . '/memcached.php';
-} else {
-	require __DIR__ . '/opcache.php';
+final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
+	public const string DEFAULT_GROUP = 'default';
+
+
+	public function __construct() {
+		global $memcached_servers;
+
+		$this->store = match ( $this->get_cache_type() ) {
+			'Opcache'   => Locked_Store::factory( WP_CACHE_DIR ),
+			'In-memory' => In_Memory_Store::factory(),
+			default     => Memcached_Store::factory( $memcached_servers ?? [ '127.0.0.1:11211' ], WP_OBJECT_CACHE_COMPRESS )
+		};
+
+		parent::__construct();
+	}
+
+
+	/**
+	 * __clone not allowed
+	 */
+	private function __clone() {
+	}
+
+
+	protected function get_cache_type(): string {
+		return \ucwords( \basename( OBJECT_CACHE_HANDLER, '.php' ) );
+	}
 }

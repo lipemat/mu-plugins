@@ -13,10 +13,10 @@ namespace Lipe\Mu\Cache;
  *
  * @version 1.1.0
  *
- * @phpstan-import-type NEW_ITEM from ServerOperations
+ * @phpstan-import-type NEW_ITEM from MemcachedStandIn
  */
 final class In_Memory_Store implements Store {
-	use ServerOperations;
+	use MemcachedStandIn;
 
 	/**
 	 * Values by built cache key, shared by every instance.

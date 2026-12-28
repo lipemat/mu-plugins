@@ -142,9 +142,6 @@ final class Groups {
 	 * Memoize every known persistent group's `last_flushed` in one batch.
 	 */
 	private function preload(): void {
-		if ( ! $this->cache instanceof GroupsBatchLastFlushed ) {
-			return;
-		}
 		$values = $this->cache->fetch_group_last_flushed_multiple( $this->get_preload_groups() );
 		foreach ( $values as $group => $value ) {
 			if ( \is_string( $value ) ) {

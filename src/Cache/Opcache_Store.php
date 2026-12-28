@@ -13,11 +13,11 @@ namespace Lipe\Mu\Cache;
  *
  * @version 1.1.0
  *
- * @phpstan-import-type ITEM from ServerOperations
- * @phpstan-import-type NEW_ITEM from ServerOperations
+ * @phpstan-import-type ITEM from MemcachedStandIn
+ * @phpstan-import-type NEW_ITEM from MemcachedStandIn
  */
 final class Opcache_Store implements Store {
-	use ServerOperations;
+	use MemcachedStandIn;
 
 	/**
 	 * Cache entries are executable PHP, so the file names are distinct
@@ -187,7 +187,7 @@ final class Opcache_Store implements Store {
 		}
 		$file = $this->file_path( $key );
 		$moved = $this->temp_path( $key );
-		if ( \rename( $file, $moved ) ) {
+		if ( \file_exists( $file ) && \rename( $file, $moved ) ) {
 			return $moved;
 		}
 		return null;

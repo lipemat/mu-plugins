@@ -20,7 +20,7 @@ const GROUP = 'unit-tests';
 // The store only loads inside WordPress.
 \define( 'ABSPATH', __DIR__ );
 
-foreach ( [ 'ObjectCache', 'Store', 'Memcached_Rules', 'BatchWrites', 'ServerOperations', 'Object_Cache_Base', 'Opcache_Store', 'Locked_Store' ] as $file ) {
+foreach ( [ 'ObjectCache', 'Store', 'Memcached_Rules', 'BatchWrites', 'MemcachedStandIn', 'Object_Cache_Base', 'Opcache_Store', 'Locked_Store' ] as $file ) {
 	require_once \dirname( __DIR__, 3 ) . "/src/Cache/{$file}.php";
 }
 

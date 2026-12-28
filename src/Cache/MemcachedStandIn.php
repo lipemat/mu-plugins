@@ -27,7 +27,7 @@ namespace Lipe\Mu\Cache;
  *
  * @phpstan-require-implements Store
  */
-trait ServerOperations {
+trait MemcachedStandIn {
 	use BatchWrites;
 
 	/**

@@ -66,14 +66,16 @@ Done when that file's `require` resolves to an existing `object-cache/base.php`.
 
 ## 7. Repoint `OBJECT_CACHE_HANDLER`
 
-The handlers moved and were renamed, so every path recorded in step 1 now points at nothing:
+The handlers are now names instead of files, so replace every path recorded in step 1:
 
-| Old                                             | New                                                    |
-|-------------------------------------------------|--------------------------------------------------------|
-| `mu-plugins/wp-cache/object-cache-memcache.php` | `vendor/lipemat/mu-plugins/object-cache/memcached.php` |
-| `mu-plugins/wp-cache/object-cache-opcache.php`  | `vendor/lipemat/mu-plugins/object-cache/opcache.php`   |
+| Old                                             | New             |
+|-------------------------------------------------|-----------------|
+| `mu-plugins/wp-cache/object-cache-memcache.php` | `memcached.php` |
+| `mu-plugins/wp-cache/object-cache-opcache.php`  | `opcache.php`   |
 
-Done when every `OBJECT_CACHE_HANDLER` occurrence resolves to a file which exists.
+Any other name uses Memcached without a warning.
+
+Done when every `OBJECT_CACHE_HANDLER` occurrence is one of the new names.
 
 ## 8. Rename the force-plugin-activation filters
 
@@ -134,6 +136,15 @@ Done when all four hold.
 The Memcached handler returns values as stored, reports missing keys as missing, and treats a non-persistent group like
 a persistent one which only lasts for the request. The OPcache handler returns the same results as the Memcached handler.
 Search the project for code relying on a **Before** result.
+
+## Custom handlers
+
+`OBJECT_CACHE_HANDLER` only selects `memcached.php`, `opcache.php`, or `in-memory.php`, and no longer loads a file. A path
+ending in one of these names still works. Any other file is ignored and Memcached is used, so a project with its own
+handler must point `wp-content/object-cache.php` at it instead.
+
+The files `object-cache/memcached.php` and `object-cache/opcache.php`, and the `GroupsBatchLastFlushed` interface, are
+removed. Remove any code which requires or implements them.
 
 ## Every group
 

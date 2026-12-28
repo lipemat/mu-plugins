@@ -74,12 +74,13 @@ never from a request, the database, or any other untrusted source.
 
 ## Object cache
 
-`object-cache/base.php` declares the `wp_cache_*` functions and picks a handler:
+`object-cache/base.php` declares the `wp_cache_*` functions and `WP_Object_Cache`, and picks a handler:
 
-1. `OBJECT_CACHE_HANDLER`, when defined, is required as-is. A bare file name such as `memcached.php` resolves to
-   `object-cache/`.
-2. `object-cache/memcached.php`, when the `Memcached` class exists.
-3. `object-cache/opcache.php` otherwise.
+1. The one `OBJECT_CACHE_HANDLER` names, when defined: `memcached.php`, `opcache.php`, or `in-memory.php`.
+2. `memcached.php`, when the `Memcached` class exists.
+3. `opcache.php` otherwise.
+
+These are names, not files. A path in front of the name is ignored, and any other name uses Memcached.
 
 The cache logic lives in `src/Cache/` and is shared by every handler, which only picks the `Store` values are kept in.
 Only `Memcached_Store` talks to a server. The other stores follow the same limits, expirations, and counting rules, so
@@ -87,7 +88,7 @@ each handler returns the same results.
 
 ### OPcache handler
 
-`object-cache/opcache.php` keeps each value in a PHP file under `WP_CACHE_DIR`, which OPcache serves from memory.
+The `opcache.php` handler keeps each value in a PHP file under `WP_CACHE_DIR`, which OPcache serves from memory.
 
 - Values over 1MB and keys over 250 bytes are refused, as on Memcached.
 - Any class which can be serialized is persisted. Arrays without objects are stored as native PHP, which reads much
@@ -95,13 +96,15 @@ each handler returns the same results.
 - Expired files stay on disk until they are read or the cache is flushed.
 - Every write locks its key through one of 64 `.lock` files in `WP_CACHE_DIR`, so `wp_cache_add()` and `wp_cache_incr()`
   are atomic between requests as they are on Memcached. Reads never wait for a lock.
+- Keep `opcache.validate_timestamps` on. `opcache.revalidate_freq` is how many seconds a change may take to show, so use
+  `0` for no delay.
 - Keep `opcache.file_update_protection` at its default of `2`. At `0`, two writes of a key within one second may leave the
   first one's value in OPcache.
 - On Windows, a read may miss while another request replaces its value, and PHP may log an `include` warning.
 
 ### In-memory handler for tests
 
-`object-cache/in-memory.php` keeps values in the PHP process, so a test suite runs without a Memcached server and leaves
+The `in-memory.php` handler keeps values in the PHP process, so a test suite runs without a Memcached server and leaves
 the caches of local sites alone. It is only used when selected in the test configuration:
 
 ```php

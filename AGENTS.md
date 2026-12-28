@@ -29,20 +29,20 @@ would run it outside WordPress, from this package's own phpunit and phpstan boot
     - `declares` — the global function names it declares.
     - `installing` — optional, default `false`. `true` loads the module during `wp_installing()`, for API modules a
       theme calls (`escape`, `memoize`, `template-crumbs`) and for hooks which must also apply during an install (`disable-core-features`). `LIPE_MU_DISABLED_MODULES` still applies.
-- `object-cache/` — `base.php` declares the `wp_cache_*` functions and requires a handler; `memcached.php`,
-  `opcache.php`, and `in-memory.php` each declare a global `WP_Object_Cache` which can be constructed without arguments,
-  because `wp-unit` builds a new one for every test. A handler only picks its store. `in-memory.php` is for test suites
-  and only loads when `OBJECT_CACHE_HANDLER` names it.
+- `object-cache/base.php` — declares the `wp_cache_*` functions and the global `WP_Object_Cache`, which can be constructed
+  without arguments because `wp-unit` builds a new one for every test. `OBJECT_CACHE_HANDLER` picks its store. The names
+  `memcached.php`, `opcache.php`, and `in-memory.php` are not files. `in-memory.php` is for test suites and only used when
+  `OBJECT_CACHE_HANDLER` names it. The suite skips tests by `get_cache_type()`, so changing what it returns skips them
+  without failing.
 - `stubs/` — the two files a consuming project copies and owns.
 - `dev/stubs/stubs.php` — symbols phpstan cannot discover on its own, reached through `scanFiles` and never loaded at
   runtime. `load.php` is analysed, but phpstan only picks up a `define()` whose value is a constant expression, so a
   computed constant used from another file is declared here.
 - `src/Cache/` — the `ObjectCache` interface, `Object_Cache_Base` holding the keys, groups, runtime cache, and operations of
   every handler, `Groups` holding one
-  prefix's `group_last_flushed` values, `GroupsBatchLastFlushed` for handlers which preload every `group_last_flushed` key of a
-  prefix in one round trip, the `Store` interface with its `Memcached_Store`, `In_Memory_Store`, and `Opcache_Store`, `Locked_Store` letting
+  prefix's `group_last_flushed` values, preloaded in one round trip, the `Store` interface with its `Memcached_Store`, `In_Memory_Store`, and `Opcache_Store`, `Locked_Store` letting
   one request at a time change a key of an `Opcache_Store`, `Memcached_Rules` holding the
-  server's limits, expirations, and counting, `ServerOperations` applying those rules to every call of a store without a
+  server's limits, expirations, and counting, `MemcachedStandIn` applying those rules to every call of a store without a
   server, `BatchWrites` making the writes of many keys out of single ones, and `Stats` recording operation stats while `WP_DEBUG` is on. The cache keeps
   `cache_hits`, `cache_misses`, and `stats` as public properties because Query Monitor reads them with
   `get_object_vars()`.
@@ -58,7 +58,7 @@ Cache logic (cloning, stats, runtime cache, return values) belongs in `Object_Ca
 a store. A non-persistent group returns what a persistent group would, from the runtime cache alone: no call on one may
 contact the store. A store receives built keys and only moves values; `Memcached_Store` is the only class which calls
 `\Memcached`, and `Memcached_Rules` never may, because OPcache runs where the extension is missing. `In_Memory_Store`
-and `Opcache_Store` only find, save, and remove items: anything deciding a result belongs in `ServerOperations` or
+and `Opcache_Store` only find, save, and remove items: anything deciding a result belongs in `MemcachedStandIn` or
 `Memcached_Rules`. Stores implement an interface because the PHPStan rules only allow `Object_Cache_Base` to be extended.
 
 Every global function a module declares is listed against that module in `load.php`, which checks the names with
@@ -78,7 +78,7 @@ only hold literals: `var_export()` an object and the next read calls a method of
 a reference is written as a serialized string.
 
 Only `Locked_Store` knows about locks, so the OPcache handler uses an `Opcache_Store` through it. A write added to
-`Store` must be wrapped in its `with_lock()`. Reads there and in `ServerOperations` change nothing without a lock: an expired
+`Store` must be wrapped in its `with_lock()`. Reads there and in `MemcachedStandIn` change nothing without a lock: an expired
 item is a miss, which `Locked_Store` deletes afterward. A write made while a value is serialized never waits for a
 second lock, so it may fail.
 
