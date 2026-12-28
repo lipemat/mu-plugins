@@ -361,6 +361,20 @@ final class Cache_Non_Persistent_Memcached_Test extends \Object_Cache_TestCase {
 				},
 				'message' => 'Forcing reads the same values.',
 			],
+			'delete_multiple spaced id' => [
+				'calls'   => function( \WP_Object_Cache $cache, string $group ): array {
+					$cache->set_multiple( [ 'item' => 'value', 'it em' => 'spaced' ], $group );
+					return [ $cache->delete_multiple( [ 'it em', "it\tem" ], $group ), self::read( $cache, $group ) ];
+				},
+				'message' => 'Ids differing only by whitespace are deleted separately.',
+			],
+			'get_multiple spaced id'    => [
+				'calls'   => function( \WP_Object_Cache $cache, string $group ): array {
+					$cache->set_multiple( [ 'item' => 'value', 'it em' => 'spaced' ], $group );
+					return $cache->get_multiple( [ 'it em', "it\tem", 'item' ], $group );
+				},
+				'message' => 'Ids differing only by whitespace are read separately.',
+			],
 			'set_multiple'              => [
 				'calls'   => function( \WP_Object_Cache $cache, string $group ): array {
 					return [ $cache->set_multiple( [ 'item' => 'value', 5 => false ], $group ), self::read( $cache, $group ) ];

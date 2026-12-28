@@ -140,10 +140,14 @@ a persistent one which only lasts for the request. Search the project for code r
 |--------------------------------------------|-----------------------------------------------|---------------------------------------------|
 | `get()` of a stored `-1`                   | `false`                                       | `-1`                                        |
 | `get_multiple()` of a stored `null`        | `false`, and the key reads as missing after   | `null`                                      |
+| Keys differing only by whitespace          | Share one value                               | Each has its own value                      |
 | `delete_multiple()` with a missing key     | `16` for that key                             | `false` for that key                        |
 | `get()` after `decr()` on a missing key    | `false`, `$found` is `true`                   | `false`, `$found` is `false`                |
 | `incr()` which fails, as on a non-number   | Returns `0` and caches `0` for the request    | Returns `false` and leaves the cached value |
 | `decr()` which fails, as on a non-number   | Returns `false` and caches it for the request | Returns `false` and leaves the cached value |
+
+The whitespace row applies to the OPcache handler too. Values stored under a key containing whitespace or `%` miss once
+after upgrading.
 
 ## Non-persistent groups
 

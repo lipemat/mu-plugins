@@ -50,6 +50,30 @@ final class Cache_Results_Memcached_Test extends \Object_Cache_TestCase {
 	}
 
 
+	public function test_get_multiple_answers_ids_sharing_cache_key(): void {
+		$this->object_cache->set_multiple( [ 'ab' => 'shared', 'other' => 'value', 'a b' => 'whitespace' ], self::GROUP );
+		$this->object_cache->flush_runtime();
+		$ids = [ 'a b', 'other', 'ab', 'absent' ];
+		$expected = [ 'a b' => 'whitespace', 'other' => 'value', 'ab' => 'shared', 'absent' => false ];
+
+		$from_store = $this->object_cache->get_multiple( $ids, self::GROUP );
+		$from_runtime = $this->object_cache->get_multiple( $ids, self::GROUP );
+
+		$this->assertSame( $expected, $from_store, 'Each id has its own result when read from the store.' );
+		$this->assertSame( $expected, $from_runtime, 'Each id has its own result when read from the runtime cache.' );
+	}
+
+
+	public function test_delete_multiple_answers_ids_sharing_cache_key(): void {
+		$this->object_cache->set_multiple( [ 'ab' => 'shared', 'other' => 'value' ], self::GROUP );
+
+		$deleted = $this->object_cache->delete_multiple( [ 'a b', 'other', 'ab', 'absent' ], self::GROUP );
+
+		$this->assertSame( [ 'a b' => false, 'other' => true, 'ab' => true, 'absent' => false ], $deleted, 'Each id has its own result.' );
+		$this->assertFalse( $this->object_cache->get( 'ab', self::GROUP ), 'The shared value is gone.' );
+	}
+
+
 	public function test_decr_missing_key_stays_missing(): void {
 		$result = $this->object_cache->decr( 'absent', 1, self::GROUP );
 

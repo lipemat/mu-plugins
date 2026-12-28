@@ -9,7 +9,7 @@ namespace Lipe\Mu\Cache;
  * Loaded manually by `object-cache/base.php` because the drop-in runs
  * before the Composer autoloader is registered.
  *
- * @version 3.1.0
+ * @version 3.1.1
  */
 
 /**
@@ -25,9 +25,24 @@ abstract class Object_Cache_Base {
 	protected const string FLUSH_KEY = Groups::FLUSH_KEY;
 
 	/**
-	 * Whitespace removed from cache keys: the ASCII set `\s` matches.
+	 * Whitespace not allowed in cache keys: the ASCII set `\s` matches.
 	 */
 	private const string WHITESPACE = " \t\n\v\f\r";
+
+	/**
+	 * Percent-encoding for whitespace, valid in file names and Memcached keys.
+	 *
+	 * Encoding `%` too keeps an id of `a%20b` apart from `a b`.
+	 */
+	private const array ENCODED = [
+		'%'  => '%25',
+		' '  => '%20',
+		"\t" => '%09',
+		"\n" => '%0A',
+		"\v" => '%0B',
+		"\f" => '%0C',
+		"\r" => '%0D',
+	];
 
 	/**
 	 * Default expiration when `0` is passed as items not
@@ -223,8 +238,8 @@ abstract class Object_Cache_Base {
 	final public function key( int|string|float $id, string $group = self::DEFAULT_GROUP ): string {
 		$group = $this->normalize_group( $group );
 		$name = "{$group}:{$id}";
-		if ( \is_string( \strpbrk( $name, self::WHITESPACE ) ) ) {
-			$name = $this->strip_whitespace( $name );
+		if ( \is_string( \strpbrk( $name, self::WHITESPACE . '%' ) ) ) {
+			$name = \strtr( $name, self::ENCODED );
 		}
 
 		$prefix = $this->get_prefix( $group );
@@ -330,7 +345,7 @@ abstract class Object_Cache_Base {
 
 
 	/**
-	 * Remove every whitespace character, as cache keys may not contain any.
+	 * Remove every whitespace character from a generated part of a cache key.
 	 *
 	 * @param string $value - Part of a cache key.
 	 *

@@ -100,12 +100,35 @@ final class Cache_Key_Test extends \Object_Cache_TestCase {
 
 
 	#[DataProvider( 'providerIds' )]
-	public function test_key_strips_whitespace( int|string|float $id, string $group, string $expected, string $message ): void {
+	public function test_key_encodes_whitespace( int|string|float $id, string $group, string $expected, string $message ): void {
 		$this->seed_last_flushed( $group, self::LAST_FLUSHED );
 
 		$key = $this->object_cache->key( $id, $group );
 
 		$this->assertSame( $expected . ':' . get_current_blog_id() . ':0.250000001700000000:' . WP_CACHE_KEY_SALT, $key, $message );
+	}
+
+
+	#[DataProvider( 'providerSimilarIds' )]
+	public function test_similar_ids_store_separate_values( string $id, string $message ): void {
+		$this->object_cache->set( 'ab', 'plain', self::GROUP );
+		$this->object_cache->set( 'a b', 'spaced', self::GROUP );
+		$this->object_cache->set( $id, 'similar', self::GROUP );
+		$this->object_cache->flush_runtime();
+
+		$values = $this->object_cache->get_multiple( [ 'ab', 'a b', $id ], self::GROUP );
+
+		$this->assertSame( [ 'ab' => 'plain', 'a b' => 'spaced', $id => 'similar' ], $values, $message );
+	}
+
+
+	public function test_similar_groups_store_separate_values(): void {
+		$this->object_cache->set( 'item', 'plain', 'unittests' );
+		$this->object_cache->set( 'item', 'spaced', 'unit tests' );
+		$this->object_cache->flush_runtime();
+
+		$this->assertSame( 'plain', $this->object_cache->get( 'item', 'unittests' ), 'The plain group keeps its value.' );
+		$this->assertSame( 'spaced', $this->object_cache->get( 'item', 'unit tests' ), 'The spaced group keeps its value.' );
 	}
 
 
@@ -120,6 +143,35 @@ final class Cache_Key_Test extends \Object_Cache_TestCase {
 
 	private function seed_last_flushed( string $group, string $value ): void {
 		$this->object_cache->set( self::FLUSH_KEY, $value, $group );
+	}
+
+
+	/**
+	 * @return array<string, array{ id: string, message: string }>
+	 */
+	public static function providerSimilarIds(): array {
+		return [
+			'two spaces'     => [
+				'id'      => 'a  b',
+				'message' => 'The number of spaces matters.',
+			],
+			'trailing space' => [
+				'id'      => 'ab ',
+				'message' => 'A trailing space matters.',
+			],
+			'tab'            => [
+				'id'      => "a\tb",
+				'message' => 'A tab is not a space.',
+			],
+			'newline'        => [
+				'id'      => "a\nb",
+				'message' => 'A newline is not a space.',
+			],
+			'encoded space'  => [
+				'id'      => 'a%20b',
+				'message' => 'An id holding the encoded form is not a space.',
+			],
+		];
 	}
 
 
@@ -154,62 +206,68 @@ final class Cache_Key_Test extends \Object_Cache_TestCase {
 			'space in id'        => [
 				'id'       => 'item one',
 				'group'    => self::GROUP,
-				'expected' => 'unit-tests:itemone',
-				'message'  => 'A space inside the id is removed.',
+				'expected' => 'unit-tests:item%20one',
+				'message'  => 'A space inside the id is encoded.',
 			],
 			'surrounding space'  => [
 				'id'       => '  item  ',
 				'group'    => self::GROUP,
-				'expected' => 'unit-tests:item',
-				'message'  => 'Leading and trailing spaces are removed.',
+				'expected' => 'unit-tests:%20%20item%20%20',
+				'message'  => 'Leading and trailing spaces are encoded.',
 			],
 			'tab'                => [
 				'id'       => "a\tb",
 				'group'    => self::GROUP,
-				'expected' => 'unit-tests:ab',
-				'message'  => 'A tab is removed.',
+				'expected' => 'unit-tests:a%09b',
+				'message'  => 'A tab is encoded.',
 			],
 			'newline'            => [
 				'id'       => "a\nb",
 				'group'    => self::GROUP,
-				'expected' => 'unit-tests:ab',
-				'message'  => 'A newline is removed.',
+				'expected' => 'unit-tests:a%0Ab',
+				'message'  => 'A newline is encoded.',
 			],
 			'carriage return'    => [
 				'id'       => "a\rb",
 				'group'    => self::GROUP,
-				'expected' => 'unit-tests:ab',
-				'message'  => 'A carriage return is removed.',
+				'expected' => 'unit-tests:a%0Db',
+				'message'  => 'A carriage return is encoded.',
 			],
 			'form feed'          => [
 				'id'       => "a\fb",
 				'group'    => self::GROUP,
-				'expected' => 'unit-tests:ab',
-				'message'  => 'A form feed is removed.',
+				'expected' => 'unit-tests:a%0Cb',
+				'message'  => 'A form feed is encoded.',
 			],
 			'vertical tab'       => [
 				'id'       => "a\vb",
 				'group'    => self::GROUP,
-				'expected' => 'unit-tests:ab',
-				'message'  => 'A vertical tab is removed.',
+				'expected' => 'unit-tests:a%0Bb',
+				'message'  => 'A vertical tab is encoded.',
 			],
 			'mixed whitespace'   => [
 				'id'       => "a\tb\nc\rd\fe\vf g",
 				'group'    => self::GROUP,
-				'expected' => 'unit-tests:abcdefg',
-				'message'  => 'Every kind of whitespace is removed together.',
+				'expected' => 'unit-tests:a%09b%0Ac%0Dd%0Ce%0Bf%20g',
+				'message'  => 'Every kind of whitespace is encoded together.',
 			],
 			'whitespace only id' => [
 				'id'       => " \t\n",
 				'group'    => self::GROUP,
-				'expected' => 'unit-tests:',
-				'message'  => 'An id of only whitespace becomes empty.',
+				'expected' => 'unit-tests:%20%09%0A',
+				'message'  => 'An id of only whitespace is not empty.',
 			],
 			'space in group'     => [
 				'id'       => 'item',
 				'group'    => 'unit tests',
-				'expected' => 'unittests:item',
-				'message'  => 'A space inside the group is removed.',
+				'expected' => 'unit%20tests:item',
+				'message'  => 'A space inside the group is encoded.',
+			],
+			'percent sign'       => [
+				'id'       => 'item%20one',
+				'group'    => self::GROUP,
+				'expected' => 'unit-tests:item%2520one',
+				'message'  => 'A percent sign is encoded, so it never reads as an encoded space.',
 			],
 			'non-breaking space' => [
 				'id'       => "item\u{00A0}one",
