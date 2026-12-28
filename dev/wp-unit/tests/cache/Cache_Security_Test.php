@@ -76,7 +76,7 @@ final class Cache_Security_Test extends Object_Cache_TestCase {
 	 * Resolve where an entry lands on disk, matching the handler's own naming.
 	 */
 	private function file_path( string $key, string $group = 'default' ): string {
-		$store = PrivateAccess::in()->get_private_property( PrivateAccess::in()->get_private_property( $this->object_cache, 'store' ), 'store' );
+		$store = PrivateAccess::in()->get_private_property( $this->object_cache, 'store' );
 		return (string) PrivateAccess::in()->call_private_method( $store, 'file_path', [ $this->get_cache_key( $key, $group ) ] );
 	}
 }

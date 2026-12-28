@@ -9,7 +9,8 @@ use PHPUnit\Framework\Attributes\DataProvider;
 /**
  * What the OPcache store leaves on disk.
  *
- * `Store_Parity_Test` covers what each call returns.
+ * `Store_Parity_Test` covers what each call returns, and
+ * `Opcache_Store_Concurrency_Test` covers several requests at once.
  */
 #[CoversClass( Opcache_Store::class )]
 final class Opcache_Store_Test extends \WP_UnitTestCase {
@@ -137,15 +138,57 @@ final class Opcache_Store_Test extends \WP_UnitTestCase {
 	}
 
 
-	public function test_expired_value_is_left_on_disk(): void {
+	public function test_lock_files_are_limited(): void {
+		$store = Opcache_Store::factory( $this->directory );
+		$limit = PrivateAccess::in()->get_private_property( Opcache_Store::class, 'LOCKS' );
+		$keys = \array_map( function( int $id ): string {
+			return self::KEY . "-{$id}";
+		}, \range( 1, 200 ) );
+
+		$store->set_multiple( \array_fill_keys( $keys, 'value' ), self::GROUP );
+
+		$this->assertLessThanOrEqual( $limit, \count( $this->get_lock_files() ), 'Keys share the lock files.' );
+		$this->assertGreaterThan( $limit / 2, \count( $this->get_lock_files() ), 'Keys spread over the lock files.' );
+	}
+
+
+	public function test_flush_keeps_lock_files(): void {
+		$store = Opcache_Store::factory( $this->directory );
+		$store->set( self::KEY, 'value', self::GROUP );
+		$locks = $this->get_lock_files();
+		$this->assertCount( 1, $locks, 'A write leaves its lock file.' );
+		$this->assertCount( 1, $this->get_values(), 'The value is on disk before the flush.' );
+
+		$store->flush();
+
+		$this->assertSame( [], $this->get_values(), 'The value is gone.' );
+		$this->assertContains( $locks[0], $this->get_lock_files(), 'The lock file is still there.' );
+		$this->assertTrue( $store->add( self::KEY, 'new', self::GROUP ), 'The key can still be locked.' );
+	}
+
+
+	public function test_expired_value_is_deleted_once_read(): void {
 		$store = Opcache_Store::factory( $this->directory );
 		$store->set( self::KEY, 'value', self::GROUP, - 1 );
-		$this->assertFileExists( self::get_path( $store ), 'The expired value is on disk before the read.' );
+		$this->assertCount( 1, $this->get_values(), 'The expired value is on disk before the read.' );
 
-		$store->get( self::KEY, self::GROUP, $found );
+		$store->get( self::KEY, self::GROUP );
 
-		$this->assertFalse( $found, 'The expired value is missing.' );
-		$this->assertFileExists( self::get_path( $store ), 'Deleting it without a lock could delete a newer value.' );
+		$this->assertSame( [], $this->get_values(), 'Reading the expired value removes it.' );
+	}
+
+
+	public function test_reading_several_only_deletes_expired(): void {
+		$store = Opcache_Store::factory( $this->directory );
+		$store->set( 'current', 'value', self::GROUP );
+		$current = $this->get_values();
+		$store->set_multiple( [ 'first' => 1, 'second' => 2 ], self::GROUP, - 1 );
+		$this->assertCount( 3, $this->get_values(), 'Every value is on disk before the read.' );
+
+		$values = $store->get_multiple( [ 'first', 'current', 'second', 'missing' ], self::GROUP );
+
+		$this->assertSame( [ 'current' => 'value' ], $values, 'Only the current value is found.' );
+		$this->assertSame( $current, $this->get_values(), 'Only the current value is kept.' );
 	}
 
 
@@ -174,10 +217,29 @@ final class Opcache_Store_Test extends \WP_UnitTestCase {
 
 
 	/**
+	 * Get the names of every file except the locks.
+	 *
 	 * @return string[]
 	 */
 	private function get_files(): array {
-		return \array_values( \array_diff( (array) \scandir( $this->directory ), [ '.', '..' ] ) );
+		$locks = \array_map( \basename( ... ), $this->get_lock_files() );
+		return \array_values( \array_diff( (array) \scandir( $this->directory ), [ '.', '..' ], $locks ) );
+	}
+
+
+	/**
+	 * @return string[]
+	 */
+	private function get_lock_files(): array {
+		return (array) \glob( "{$this->directory}/*.lock" );
+	}
+
+
+	/**
+	 * @return string[]
+	 */
+	private function get_values(): array {
+		return (array) \glob( "{$this->directory}/*.cache.php" );
 	}
 
 

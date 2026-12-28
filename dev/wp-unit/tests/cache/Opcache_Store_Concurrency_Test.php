@@ -1,34 +1,33 @@
 <?php
 declare( strict_types=1 );
 
-use Lipe\Mu\Cache\Locked_Store;
 use Lipe\Mu\Cache\Opcache_Store;
 use Lipe\WP_Unit\Utils\PrivateAccess;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 
-require_once \dirname( __DIR__, 2 ) . '/fixtures/Locked_Store_Process.php';
+require_once \dirname( __DIR__, 2 ) . '/fixtures/Opcache_Store_Process.php';
 
 /**
  * Several requests using one cache directory at once.
  *
  * Only separate processes compete for a lock, so these tests start real ones.
  */
-#[CoversClass( Locked_Store::class )]
-final class Locked_Store_Concurrency_Test extends \WP_UnitTestCase {
+#[CoversClass( Opcache_Store::class )]
+final class Opcache_Store_Concurrency_Test extends \WP_UnitTestCase {
 	private const string GROUP     = 'unit-tests';
-	private const string KEY       = 'unit-tests:locked-concurrency';
+	private const string KEY       = 'unit-tests:opcache-concurrency';
 	private const int    PROCESSES = 6;
 
 	private string $directory;
 
-	private Locked_Store $store;
+	private Opcache_Store $store;
 
 
 	protected function setUp(): void {
 		parent::setUp();
-		$this->directory = get_temp_dir() . \uniqid( 'unit-tests-locked-', true );
-		$this->store = Locked_Store::factory( $this->directory );
+		$this->directory = get_temp_dir() . \uniqid( 'unit-tests-opcache-', true );
+		$this->store = Opcache_Store::factory( $this->directory );
 		if ( 'Opcache' !== PrivateAccess::in()->call_private_method( \WP_Object_Cache::instance(), 'get_cache_type' ) ) {
 			$this->markTestSkipped( 'Covered by the run on the OPcache handler.' );
 		}
@@ -152,7 +151,7 @@ final class Locked_Store_Concurrency_Test extends \WP_UnitTestCase {
 		$this->store->set( self::KEY, \array_fill( 0, 2_000, 0 ), self::GROUP );
 		$this->backdate_values();
 		$ini = [ '-d', 'opcache.enable_cli=1', '-d', 'opcache.cache_id=' . \uniqid( 'unit-tests-', true ) ];
-		$process = Locked_Store_Process::factory( $this->directory, 'cached-add', self::KEY, 100, $ini );
+		$process = Opcache_Store_Process::factory( $this->directory, 'cached-add', self::KEY, 100, $ini );
 		$process->wait_until_ready();
 
 		$process->release();
@@ -180,13 +179,13 @@ final class Locked_Store_Concurrency_Test extends \WP_UnitTestCase {
 	public function test_every_write_waits_for_lock(): void {
 		$this->store->set_multiple( \array_fill_keys( [ 'set', 'replace', 'delete', 'incr', 'decr' ], 5 ), self::GROUP );
 		$locks = $this->hold_free_locks();
-		$processes = \array_map( function( string $action ): Locked_Store_Process {
-			return Locked_Store_Process::factory( $this->directory, $action, $action );
+		$processes = \array_map( function( string $action ): Opcache_Store_Process {
+			return Opcache_Store_Process::factory( $this->directory, $action, $action );
 		}, [ 'set', 'add', 'replace', 'delete', 'incr', 'decr', 'flush-many' ] );
 		self::release_together( $processes );
 		\usleep( 300_000 );
 
-		$waiting = \array_map( function( Locked_Store_Process $process ): bool {
+		$waiting = \array_map( function( Opcache_Store_Process $process ): bool {
 			return $process->is_running();
 		}, $processes );
 		self::release( $locks );
@@ -268,7 +267,7 @@ final class Locked_Store_Concurrency_Test extends \WP_UnitTestCase {
 	 * @return \SplFileObject[]
 	 */
 	private function hold_free_locks(): array {
-		$suffix = PrivateAccess::in()->get_private_property( Locked_Store::class, 'LOCK_SUFFIX' );
+		$suffix = PrivateAccess::in()->get_private_property( Opcache_Store::class, 'LOCK_SUFFIX' );
 		$locks = \array_map( function( int $number ) use ( $suffix ): \SplFileObject {
 			return new \SplFileObject( "{$this->directory}/{$number}{$suffix}", 'cb' );
 		}, \range( 0, self::get_lock_count() - 1 ) );
@@ -303,7 +302,7 @@ final class Locked_Store_Concurrency_Test extends \WP_UnitTestCase {
 	/**
 	 * Run one process per action, all starting at the same moment.
 	 *
-	 * @param string[] $actions - Actions of `locked-store-worker.php`.
+	 * @param string[] $actions - Actions of `opcache-store-worker.php`.
 	 * @param int      $rounds  - How often each process repeats its action.
 	 * @param string[] $ini     - Settings passed to PHP.
 	 *
@@ -311,8 +310,8 @@ final class Locked_Store_Concurrency_Test extends \WP_UnitTestCase {
 	 */
 	private function run_together( array $actions, int $rounds, array $ini ): array {
 		$this->backdate_values();
-		$processes = \array_map( function( string $action ) use ( $rounds, $ini ): Locked_Store_Process {
-			return Locked_Store_Process::factory( $this->directory, $action, self::KEY, $rounds, $ini );
+		$processes = \array_map( function( string $action ) use ( $rounds, $ini ): Opcache_Store_Process {
+			return Opcache_Store_Process::factory( $this->directory, $action, self::KEY, $rounds, $ini );
 		}, $actions );
 		self::release_together( $processes );
 		return self::finish_all( $processes );
@@ -324,7 +323,7 @@ final class Locked_Store_Concurrency_Test extends \WP_UnitTestCase {
 	 * @return array<mixed>|bool|int|string
 	 */
 	private function run_once( string $action, string $key ): array|bool|int|string {
-		$process = Locked_Store_Process::factory( $this->directory, $action, $key );
+		$process = Opcache_Store_Process::factory( $this->directory, $action, $key );
 		$process->wait_until_ready();
 		$process->release();
 		return $process->finish();
@@ -342,7 +341,7 @@ final class Locked_Store_Concurrency_Test extends \WP_UnitTestCase {
 	private function run_with_stale_opcache( string $action, int|string $value ): array|bool|int|string {
 		$this->backdate_values();
 		$ini = [ '-d', 'opcache.enable_cli=1', '-d', 'opcache.revalidate_freq=60' ];
-		$process = Locked_Store_Process::factory( $this->directory, $action, self::KEY, 1, $ini );
+		$process = Opcache_Store_Process::factory( $this->directory, $action, self::KEY, 1, $ini );
 		$process->wait_until_ready();
 		$this->store->set( self::KEY, $value, self::GROUP );
 		$process->release();
@@ -351,26 +350,26 @@ final class Locked_Store_Concurrency_Test extends \WP_UnitTestCase {
 
 
 	/**
-	 * @param Locked_Store_Process[] $processes
+	 * @param Opcache_Store_Process[] $processes
 	 */
 	private static function release_together( array $processes ): void {
-		\array_walk( $processes, function( Locked_Store_Process $process ): void {
+		\array_walk( $processes, function( Opcache_Store_Process $process ): void {
 			$process->wait_until_ready();
 		} );
 		$start = \microtime( true ) + 0.02;
-		\array_walk( $processes, function( Locked_Store_Process $process ) use ( $start ): void {
+		\array_walk( $processes, function( Opcache_Store_Process $process ) use ( $start ): void {
 			$process->release( $start );
 		} );
 	}
 
 
 	/**
-	 * @param Locked_Store_Process[] $processes
+	 * @param Opcache_Store_Process[] $processes
 	 *
 	 * @return array<int, array<mixed>|bool|int|string>
 	 */
 	private static function finish_all( array $processes ): array {
-		return \array_map( function( Locked_Store_Process $process ): array|bool|int|string {
+		return \array_map( function( Opcache_Store_Process $process ): array|bool|int|string {
 			return $process->finish();
 		}, $processes );
 	}
@@ -387,7 +386,7 @@ final class Locked_Store_Concurrency_Test extends \WP_UnitTestCase {
 
 
 	private static function get_lock_count(): int {
-		return PrivateAccess::in()->get_private_property( Locked_Store::class, 'LOCKS' );
+		return PrivateAccess::in()->get_private_property( Opcache_Store::class, 'LOCKS' );
 	}
 
 

@@ -2,9 +2,9 @@
 declare( strict_types=1 );
 
 /**
- * A separate PHP process running one action of `locked-store-worker.php`.
+ * A separate PHP process running one action of `opcache-store-worker.php`.
  */
-final class Locked_Store_Process {
+final class Opcache_Store_Process {
 	/**
 	 * Seconds before a process is considered stuck.
 	 */
@@ -31,7 +31,7 @@ final class Locked_Store_Process {
 	 * @param string[] $ini       - Settings passed to PHP.
 	 */
 	public function __construct( string $directory, string $action, string $key, int $rounds, array $ini ) {
-		$command = [ PHP_BINARY, ...$ini, __DIR__ . '/locked-store-worker.php', $directory, $action, $key, (string) $rounds ];
+		$command = [ PHP_BINARY, ...$ini, __DIR__ . '/opcache-store-worker.php', $directory, $action, $key, (string) $rounds ];
 		$process = \proc_open( $command, [ [ 'pipe', 'r' ], [ 'pipe', 'w' ], [ 'pipe', 'w' ] ], $pipes );
 		if ( ! \is_resource( $process ) ) {
 			throw new \RuntimeException( 'Unable to start a process.' );

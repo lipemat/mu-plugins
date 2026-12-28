@@ -164,7 +164,7 @@ final class Cache_Key_Test extends \Object_Cache_TestCase {
 		}
 		$this->seed_last_flushed( self::GROUP, self::LAST_FLUSHED );
 
-		$store = PrivateAccess::in()->get_private_property( PrivateAccess::in()->get_private_property( $this->object_cache, 'store' ), 'store' );
+		$store = PrivateAccess::in()->get_private_property( $this->object_cache, 'store' );
 		$path = PrivateAccess::in()->call_private_method( $store, 'file_path', [ $this->object_cache->key( 'item/one', self::GROUP ) ] );
 
 		$this->assertStringStartsWith( 'unit-tests--item--one--', \basename( $path ) );

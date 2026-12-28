@@ -28,8 +28,6 @@ namespace Lipe\Mu\Cache;
  * @phpstan-require-implements Store
  */
 trait MemcachedStandIn {
-	use BatchWrites;
-
 	/**
 	 * Rules of the server this store stands in for.
 	 */
@@ -101,6 +99,21 @@ trait MemcachedStandIn {
 		$was_stored = \is_array( $this->find_current( $key, $group ) );
 		$this->remove( $key, $group );
 		return $was_stored;
+	}
+
+
+	/**
+	 * @param string[] $keys  - Built cache keys.
+	 * @param string   $group - Where the cache contents are grouped.
+	 *
+	 * @return array<string, bool>
+	 */
+	public function delete_multiple( array $keys, string $group ): array {
+		$deleted = [];
+		foreach ( $keys as $key ) {
+			$deleted[ $key ] = $this->delete( $key, $group );
+		}
+		return $deleted;
 	}
 
 
@@ -178,6 +191,33 @@ trait MemcachedStandIn {
 		// The server drops the previous value too.
 		$this->remove( $key, $group );
 		return false;
+	}
+
+
+	/**
+	 * Store every value which can be stored.
+	 *
+	 * @param array<string, mixed> $values - Value by built cache key.
+	 * @param string               $group  - Where the cache contents are grouped.
+	 * @param int                  $expire - When the values expire.
+	 *
+	 * @throws \Throwable When a value cannot be serialized, after storing the others.
+	 * @return bool Whether the last value was stored, as `\Memcached::setMulti()` reports.
+	 */
+	public function set_multiple( array $values, string $group, int $expire = 0 ): bool {
+		$result = true;
+		$error = null;
+		foreach ( $values as $key => $value ) {
+			try {
+				$result = $this->set( $key, $value, $group, $expire );
+			} catch ( \Throwable $thrown ) {
+				$error = $thrown;
+			}
+		}
+		if ( $error instanceof \Throwable ) {
+			throw $error;
+		}
+		return $result;
 	}
 
 

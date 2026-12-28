@@ -2,17 +2,16 @@
 declare( strict_types=1 );
 
 /**
- * One of several processes using a locked store at once.
+ * One of several processes using an OPcache store at once.
  *
  * Prints `ready`, waits for a Unix timestamp to start at, then prints a JSON result.
  * A result over 4KB never arrives, because the pipe is only read afterward.
  *
- * Usage: php locked-store-worker.php <directory> <action> <key> <rounds>
+ * Usage: php opcache-store-worker.php <directory> <action> <key> <rounds>
  *
- * @see Locked_Store_Process
+ * @see Opcache_Store_Process
  */
 
-use Lipe\Mu\Cache\Locked_Store;
 use Lipe\Mu\Cache\Opcache_Store;
 
 const GROUP = 'unit-tests';
@@ -20,7 +19,7 @@ const GROUP = 'unit-tests';
 // The store only loads inside WordPress.
 \define( 'ABSPATH', __DIR__ );
 
-foreach ( [ 'ObjectCache', 'Store', 'Memcached_Rules', 'BatchWrites', 'MemcachedStandIn', 'Object_Cache_Base', 'Opcache_Store', 'Locked_Store' ] as $file ) {
+foreach ( [ 'ObjectCache', 'Store', 'Memcached_Rules', 'MemcachedStandIn', 'Object_Cache_Base', 'Opcache_Store' ] as $file ) {
 	require_once \dirname( __DIR__, 3 ) . "/src/Cache/{$file}.php";
 }
 
@@ -33,7 +32,7 @@ foreach ( [ 'ObjectCache', 'Store', 'Memcached_Rules', 'BatchWrites', 'Memcached
 } );
 
 [ , $directory, $action, $key, $rounds ] = $argv;
-$store = Locked_Store::factory( $directory );
+$store = Opcache_Store::factory( $directory );
 $range = \range( 1, (int) $rounds );
 
 if ( 'exit' === $action ) {
@@ -50,7 +49,7 @@ if ( \str_starts_with( $action, 'cached-' ) ) {
 
 // A different key which shares its lock with the key.
 $neighbor = \array_find( \range( 1, 10_000 ), function( int $id ) use ( $key ): bool {
-	$locks = new \ReflectionClassConstant( Locked_Store::class, 'LOCKS' )->getValue();
+	$locks = new \ReflectionClassConstant( Opcache_Store::class, 'LOCKS' )->getValue();
 	return \crc32( (string) $id ) % $locks === \crc32( $key ) % $locks;
 } );
 $get_wasted = function(): int {

@@ -1,7 +1,7 @@
 <?php
 declare( strict_types=1 );
 
-use Lipe\Mu\Cache\Locked_Store;
+use Lipe\Mu\Cache\Opcache_Store;
 use Lipe\WP_Unit\Utils\PrivateAccess;
 use PHPUnit\Framework\Attributes\CoversClass;
 
@@ -53,7 +53,7 @@ final class Cache_Get_Miss_Opcache_Test extends \Object_Cache_TestCase {
 
 	public function test_get_expired_deletes_cache_file(): void {
 		self::store_late_in_file( $this->object_cache, 'value', \time() - 1 );
-		$store = PrivateAccess::in()->get_private_property( PrivateAccess::in()->get_private_property( $this->object_cache, 'store' ), 'store' );
+		$store = PrivateAccess::in()->get_private_property( $this->object_cache, 'store' );
 		$file = PrivateAccess::in()->call_private_method( $store, 'file_path', [ $this->get_cache_key( 'late', self::GROUP ) ] );
 		self::assertFileExists( $file, 'The expired entry is on disk before the read.' );
 
@@ -92,7 +92,7 @@ final class Cache_Get_Miss_Opcache_Test extends \Object_Cache_TestCase {
 	 */
 	private static function store_late_in_file( \WP_Object_Cache $cache, string|bool $value, int $expires ): void {
 		$store = PrivateAccess::in()->get_private_property( $cache, 'store' );
-		self::assertInstanceOf( Locked_Store::class, $store );
+		self::assertInstanceOf( Opcache_Store::class, $store );
 		$store->set( $cache->key( 'late', self::GROUP ), $value, self::GROUP, $expires );
 	}
 }

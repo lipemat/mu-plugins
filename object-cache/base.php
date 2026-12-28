@@ -21,10 +21,10 @@ declare( strict_types=1 );
  */
 
 use Lipe\Mu\Cache\In_Memory_Store;
-use Lipe\Mu\Cache\Locked_Store;
 use Lipe\Mu\Cache\Memcached_Store;
 use Lipe\Mu\Cache\Object_Cache_Base;
 use Lipe\Mu\Cache\ObjectCache;
+use Lipe\Mu\Cache\Opcache_Store;
 
 // Stop direct access
 if ( ! \defined( 'ABSPATH' ) ) {
@@ -63,11 +63,9 @@ require_once __DIR__ . '/../src/Cache/Object_Cache_Base.php';
 require_once __DIR__ . '/../src/Cache/Store.php';
 require_once __DIR__ . '/../src/Cache/Memcached_Store.php';
 require_once __DIR__ . '/../src/Cache/Memcached_Rules.php';
-require_once __DIR__ . '/../src/Cache/BatchWrites.php';
 require_once __DIR__ . '/../src/Cache/MemcachedStandIn.php';
 require_once __DIR__ . '/../src/Cache/In_Memory_Store.php';
 require_once __DIR__ . '/../src/Cache/Opcache_Store.php';
-require_once __DIR__ . '/../src/Cache/Locked_Store.php';
 
 /**
  * Adds data to the cache, if the cache key does not already exist.
@@ -329,7 +327,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 		global $memcached_servers;
 
 		$this->store = match ( $this->get_cache_type() ) {
-			'Opcache'   => Locked_Store::factory( WP_CACHE_DIR ),
+			'Opcache'   => Opcache_Store::factory( WP_CACHE_DIR ),
 			'In-memory' => In_Memory_Store::factory(),
 			default     => Memcached_Store::factory( $memcached_servers ?? [ '127.0.0.1:11211' ], WP_OBJECT_CACHE_COMPRESS )
 		};

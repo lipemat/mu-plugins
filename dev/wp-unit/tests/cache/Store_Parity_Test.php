@@ -2,7 +2,6 @@
 declare( strict_types=1 );
 
 use Lipe\Mu\Cache\In_Memory_Store;
-use Lipe\Mu\Cache\Locked_Store;
 use Lipe\Mu\Cache\Memcached_Rules;
 use Lipe\Mu\Cache\Memcached_Store;
 use Lipe\Mu\Cache\Opcache_Store;
@@ -30,7 +29,6 @@ use PHPUnit\Framework\TestCase;
  * }
  */
 #[CoversClass( In_Memory_Store::class )]
-#[CoversClass( Locked_Store::class )]
 #[CoversClass( Memcached_Rules::class )]
 #[CoversClass( Opcache_Store::class )]
 final class Store_Parity_Test extends TestCase {
@@ -53,7 +51,7 @@ final class Store_Parity_Test extends TestCase {
 	 */
 	private string $directory;
 
-	private Locked_Store $opcache;
+	private Opcache_Store $opcache;
 
 	/**
 	 * @phpstan-var KEYS
@@ -73,7 +71,7 @@ final class Store_Parity_Test extends TestCase {
 		$this->memcached = Memcached_Store::factory( $GLOBALS['memcached_servers'] ?? [ '127.0.0.1:11211' ], false );
 		$this->keys = self::get_unique_keys();
 		$this->directory = \sys_get_temp_dir() . '/' . \uniqid( 'unit-tests-parity-', true );
-		$this->opcache = Locked_Store::factory( $this->directory );
+		$this->opcache = Opcache_Store::factory( $this->directory );
 		$is_reachable = $this->memcached->set( $this->keys['first'], 'reachable', self::GROUP, 60 );
 		$this->assertTrue( $is_reachable, 'Parity is unproven without a Memcached server.' );
 		$this->memcached->delete( $this->keys['first'], self::GROUP );
