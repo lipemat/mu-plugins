@@ -93,8 +93,12 @@ The `opcache.php` handler keeps each value in a PHP file under `WP_CACHE_DIR`, w
 - Values over 1MB and keys over 250 bytes are refused, as on Memcached.
 - Any class which can be serialized is persisted. Arrays, `stdClass`, `WP_Post`, `WP_Site`, and `WP_User` are stored as
   native PHP, which reads much faster. A value holding any other class is stored serialized.
-- Expired files stay on disk until they are read or the cache is flushed.
-- Every write locks its key through one of 64 `.lock` files in `WP_CACHE_DIR`, so `wp_cache_add()` and `wp_cache_incr()`
+- Each group has its own directory, one per blog unless the group is global. `wp_cache_flush_group()` deletes the files in
+  it, so flushing a very large group takes longer than on Memcached. An empty directory is deleted too.
+- `wp_cache_flush()` leaves nothing but the `.htaccess` and `index.php` described under [Security notes](#security-notes).
+- File names end with a short hash. Two keys sharing one evict each other, and never get each other's value.
+- Expired files stay on disk until they are read, or until their group or the whole cache is flushed.
+- Every write locks its key through one of 16 `.lock` files in `WP_CACHE_DIR`, so `wp_cache_add()` and `wp_cache_incr()`
   are atomic between requests as they are on Memcached. Reads never wait for a lock.
 - Keep `opcache.validate_timestamps` on. `opcache.revalidate_freq` is how many seconds a change may take to show, so use
   `0` for no delay.
@@ -128,10 +132,10 @@ It differs from a server in three ways:
 read or overwrite each other's entries. A database name is guessable, so define `WP_CACHE_KEY_SALT` as a secret random
 string in `wp-config.php` on any shared cache server.
 
-**The opcache handler writes and executes PHP.** Entries are stored as `*.cache.php` files under `WP_CACHE_DIR` and read
-back with `include`, so write access to that directory is code execution. The handler creates the directory with an
-`.htaccess` deny rule and an `index.php`, and the `.php` extension keeps a direct request from returning the cached
-value as text. Only Apache honors the `.htaccess` — on any other server, point `WP_CACHE_DIR` at a path outside the
+**The opcache handler writes and executes PHP.** Entries are stored as `*.cache.php` files in directories under
+`WP_CACHE_DIR` and read back with `include`, so write access to that directory is code execution. The handler creates the
+directory with an `.htaccess` deny rule, which covers the directories in it, and an `index.php`. The `.php` extension
+keeps a direct request from returning the cached value as text. Only Apache honors the `.htaccess` — on any other server, point `WP_CACHE_DIR` at a path outside the
 document root.
 
 Files hold literal values, and the properties of `stdClass`, `WP_Post`, `WP_Site`, and `WP_User` objects, which are

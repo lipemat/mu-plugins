@@ -17,7 +17,7 @@ declare( strict_types=1 );
  *
  * @see     stubs/object-cache.php
  *
- * @version 8.6.0
+ * @version 8.6.1
  */
 
 use Lipe\Mu\Cache\In_Memory_Store;
@@ -327,7 +327,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 		global $memcached_servers;
 
 		$this->store = match ( $this->get_cache_type() ) {
-			'Opcache'   => Opcache_Store::factory( WP_CACHE_DIR ),
+			'Opcache'   => Opcache_Store::factory( WP_CACHE_DIR, $this ),
 			'In-memory' => In_Memory_Store::factory(),
 			default     => Memcached_Store::factory( $memcached_servers ?? [ '127.0.0.1:11211' ], WP_OBJECT_CACHE_COMPRESS )
 		};

@@ -190,8 +190,9 @@ whitespace, a control character, or `%` miss once after upgrading.
 - The `lipe/mu/object-cache/set-state-map` filter is removed. Delete any callback, because every serializable class is now
   stored.
 - `WP_Object_Cache::is_opcache_enabled()` is removed. Remove any call to it.
-- File names end with a hash of the key and hold a new format, so every stored value misses once after upgrading. Run
+- Files moved into a directory per group and hold a new format, so every stored value misses once after upgrading. Run
   `wp cache flush` to remove the old files.
+- `wp_cache_flush_group()` deletes the group's files, which used to stay on disk.
 
 ## Non-persistent groups
 

@@ -1,8 +1,10 @@
 <?php
 declare( strict_types=1 );
 
-use Lipe\Mu\Cache\Opcache_Store;
+namespace Lipe\Mu\Cache;
+
 use Lipe\WP_Unit\Utils\PrivateAccess;
+use Opcache_Store_Process;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 
@@ -27,7 +29,7 @@ final class Opcache_Store_Concurrency_Test extends \WP_UnitTestCase {
 	protected function setUp(): void {
 		parent::setUp();
 		$this->directory = get_temp_dir() . \uniqid( 'unit-tests-opcache-', true );
-		$this->store = Opcache_Store::factory( $this->directory );
+		$this->store = Opcache_Store::factory( $this->directory, \WP_Object_Cache::instance() );
 		if ( 'Opcache' !== PrivateAccess::in()->call_private_method( \WP_Object_Cache::instance(), 'get_cache_type' ) ) {
 			$this->markTestSkipped( 'Covered by the run on the OPcache handler.' );
 		}
@@ -35,10 +37,12 @@ final class Opcache_Store_Concurrency_Test extends \WP_UnitTestCase {
 
 
 	protected function tearDown(): void {
-		$files = \array_diff( (array) \scandir( $this->directory ), [ '.', '..' ] );
+		$files = new \RecursiveIteratorIterator( new \RecursiveDirectoryIterator( $this->directory, \FilesystemIterator::SKIP_DOTS ), \RecursiveIteratorIterator::CHILD_FIRST );
+		/** @var \SplFileInfo $file */
 		foreach ( $files as $file ) {
-			\unlink( "{$this->directory}/{$file}" );
+			$file->isDir() ? \rmdir( $file->getPathname() ) : \unlink( $file->getPathname() );
 		}
+		unset( $files );
 		\rmdir( $this->directory );
 		parent::tearDown();
 	}
@@ -115,6 +119,53 @@ final class Opcache_Store_Concurrency_Test extends \WP_UnitTestCase {
 		$results = $this->run_together( [ 'flush-many', 'add-many' ], 100, $ini );
 
 		$this->assertSame( \range( 1, 100 ), $results[1], "Every key is free: {$message}" );
+	}
+
+
+	/**
+	 * Any warning fails the process, such as deleting a file another request deleted.
+	 *
+	 * @param string[] $ini
+	 */
+	#[DataProvider( 'providerOpcache' )]
+	public function test_flush_group_never_breaks_writes( array $ini, string $message ): void {
+		$results = $this->run_together( [ 'flush-group-many', 'flush-group-many', 'set-many', 'set-many', 'get-many' ], 100, $ini );
+
+		$this->assertSame( [ true ], \array_values( \array_unique( \array_merge( ...\array_slice( $results, 0, 4 ) ) ) ), "Every flush and write succeeds: {$message}" );
+		$this->assertArrayNotHasKey( 'partial', $results[4], "No read gets part of a value: {$message}" );
+	}
+
+
+	/**
+	 * Every flush deletes the lock files, which other processes are waiting on.
+	 *
+	 * @param string[] $ini
+	 */
+	#[DataProvider( 'providerOpcache' )]
+	public function test_deleting_lock_files_never_breaks_locks( array $ini, string $message ): void {
+		$this->store->set( self::KEY, 0, self::GROUP );
+
+		$results = $this->run_together( [ 'flush-other-many', 'flush-other-many', 'incr-many', 'incr-many', 'incr-many', 'incr-many' ], 200, $ini );
+
+		$counts = \array_merge( ...\array_slice( $results, 2 ) );
+		\sort( $counts );
+		$this->assertSame( [ true ], \array_values( \array_unique( \array_merge( $results[0], $results[1] ) ) ), "Every flush succeeds: {$message}" );
+		$this->assertSame( \range( 1, 800 ), $counts, "Each call gets its own count: {$message}" );
+	}
+
+
+	/**
+	 * @throws \JsonException
+	 */
+	public function test_flush_group_drops_files_from_opcache(): void {
+		$this->store->set_multiple( [ 'first' => 1, 'second' => 2 ], self::GROUP );
+		$this->backdate_values();
+		$process = Opcache_Store_Process::factory( $this->directory, 'cached-flush', self::KEY, 1, [ '-d', 'opcache.enable_cli=1', '-d', 'opcache.cache_id=' . \uniqid( 'unit-tests-', true ) ] );
+		$process->wait_until_ready();
+
+		$process->release();
+
+		$this->assertSame( [ 'flushed' => true, 'cached' => [], 'wasted' => true ], $process->finish() );
 	}
 
 
@@ -262,6 +313,25 @@ final class Opcache_Store_Concurrency_Test extends \WP_UnitTestCase {
 
 
 	/**
+	 * The other requests may be about to write into the directory.
+	 */
+	public function test_flush_during_lock_keeps_directory_others_use(): void {
+		$this->store->set( 'another-key', 1, self::GROUP );
+
+		$this->write_during_lock( function(): bool {
+			$locks = $this->hold_free_locks();
+			$flushed = $this->store->flush();
+			self::release( $locks );
+			return $flushed;
+		} );
+
+		$this->assertFalse( $this->store->get( 'another-key', self::GROUP ), 'The value is gone.' );
+		$this->assertCount( 1, (array) \glob( "{$this->directory}/*.group" ), 'The directory stays.' );
+		$this->assertCount( self::get_lock_count(), (array) \glob( "{$this->directory}/*.lock" ), 'So do the lock files others hold.' );
+	}
+
+
+	/**
 	 * Lock what no store has locked, as other requests writing to every key would.
 	 *
 	 * @return \SplFileObject[]
@@ -282,7 +352,7 @@ final class Opcache_Store_Concurrency_Test extends \WP_UnitTestCase {
 	 */
 	private function backdate_values(): void {
 		$suffix = PrivateAccess::in()->get_private_property( Opcache_Store::class, 'CACHE_SUFFIX' );
-		$files = (array) \glob( "{$this->directory}/*{$suffix}" );
+		$files = (array) \glob( "{$this->directory}/*/*{$suffix}" );
 		\array_walk( $files, function( string $file ): void {
 			\touch( $file, \time() - 10 );
 		} );
@@ -295,7 +365,8 @@ final class Opcache_Store_Concurrency_Test extends \WP_UnitTestCase {
 	 * @param \Closure(): bool $write
 	 */
 	private function write_during_lock( \Closure $write ): bool {
-		return PrivateAccess::in()->call_private_method( $this->store, 'with_lock', [ self::KEY, $write ] );
+		$file = PrivateAccess::in()->call_private_method( $this->store, 'file_path', [ self::KEY, self::GROUP ] );
+		return PrivateAccess::in()->call_private_method( $this->store, 'with_lock', [ $file, $write ] );
 	}
 
 

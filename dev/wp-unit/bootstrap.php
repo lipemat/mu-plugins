@@ -1,6 +1,8 @@
 <?php
 declare( strict_types=1 );
 
+use Lipe\WP_Unit\Utils\PrivateAccess;
+
 $GLOBALS['wp_tests_options']['permalink_structure'] = '%postname%/';
 
 require __DIR__ . '/helpers.php';
@@ -22,3 +24,10 @@ tests_add_filter( 'muplugins_loaded', function(): void {
 
 // Load the WP-Unit environment.
 require BOOTSTRAP;
+
+// The last test leaves its files in the cache directory. Never flush Memcached here, which local sites share.
+\register_shutdown_function( function(): void {
+	if ( 'Opcache' === PrivateAccess::in()->call_private_method( \WP_Object_Cache::instance(), 'get_cache_type' ) ) {
+		wp_cache_flush();
+	}
+} );

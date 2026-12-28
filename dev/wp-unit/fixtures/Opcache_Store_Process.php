@@ -31,7 +31,9 @@ final class Opcache_Store_Process {
 	 * @param string[] $ini       - Settings passed to PHP.
 	 */
 	public function __construct( string $directory, string $action, string $key, int $rounds, array $ini ) {
-		$command = [ PHP_BINARY, ...$ini, __DIR__ . '/opcache-store-worker.php', $directory, $action, $key, (string) $rounds ];
+		// Both processes must find a group in the same directory.
+		$prefix = (string) \WP_Object_Cache::instance()->get_prefix( \WP_Object_Cache::DEFAULT_GROUP );
+		$command = [ PHP_BINARY, ...$ini, __DIR__ . '/opcache-store-worker.php', $directory, $action, $key, (string) $rounds, $prefix, WP_CACHE_KEY_SALT ];
 		$process = \proc_open( $command, [ [ 'pipe', 'r' ], [ 'pipe', 'w' ], [ 'pipe', 'w' ] ], $pipes );
 		if ( ! \is_resource( $process ) ) {
 			throw new \RuntimeException( 'Unable to start a process.' );

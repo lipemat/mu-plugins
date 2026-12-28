@@ -9,7 +9,7 @@ namespace Lipe\Mu\Cache;
  * Loaded manually by `object-cache/base.php` because the drop-in runs
  * before the Composer autoloader is registered.
  *
- * @version 2.0.0
+ * @version 2.1.0
  */
 final class Memcached_Store implements Store {
 	private const string DEFAULT_BUCKET = Object_Cache_Base::DEFAULT_GROUP;
@@ -140,6 +140,19 @@ final class Memcached_Store implements Store {
 
 	public function get_bucket( string $group ): string {
 		return isset( $this->mc[ $group ] ) ? $group : self::DEFAULT_BUCKET;
+	}
+
+
+	/**
+	 * The server evicts the values under the old keys on its own.
+	 *
+	 * @param string           $group           - Where the cache contents are grouped.
+	 * @param \Closure(): bool $groups_flush_cb - Store a new `last_flushed` value.
+	 *
+	 * @return bool
+	 */
+	public function flush_group( string $group, \Closure $groups_flush_cb ): bool {
+		return $groups_flush_cb();
 	}
 
 

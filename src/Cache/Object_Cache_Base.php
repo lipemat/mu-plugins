@@ -9,7 +9,7 @@ namespace Lipe\Mu\Cache;
  * Loaded manually by `object-cache/base.php` because the drop-in runs
  * before the Composer autoloader is registered.
  *
- * @version 4.0.1
+ * @version 4.1.0
  */
 
 /**
@@ -801,8 +801,13 @@ abstract class Object_Cache_Base {
 	 */
 	final public function flush_group( string $group = 'default' ): bool {
 		$group = $this->normalize_group( $group );
+		$groups = $this->get_groups( $this->get_prefix( $group ) );
+		$flush = fn() => $groups->flush( $group );
+		if ( $this->is_non_persistent_group( $group ) ) {
+			return $flush();
+		}
 
-		return $this->get_groups( $this->get_prefix( $group ) )->flush( $group );
+		return $this->store->flush_group( $group, $flush );
 	}
 
 

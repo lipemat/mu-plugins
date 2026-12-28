@@ -12,7 +12,7 @@ namespace Lipe\Mu\Cache;
  * Loaded manually by `object-cache/base.php` because the drop-in runs
  * before the Composer autoloader is registered.
  *
- * @version 2.0.0
+ * @version 3.0.0
  */
 interface Store {
 	/**
@@ -138,6 +138,17 @@ interface Store {
 	 * @return string
 	 */
 	public function get_bucket( string $group ): string;
+
+
+	/**
+	 * Change the keys of a group, and free what its old keys hold where possible.
+	 *
+	 * @param string           $group           - Where the cache contents are grouped.
+	 * @param \Closure(): bool $groups_flush_cb - Flush using `Groups` class.
+	 *
+	 * @return bool Whether the keys changed.
+	 */
+	public function flush_group( string $group, \Closure $groups_flush_cb ): bool;
 
 
 	/**

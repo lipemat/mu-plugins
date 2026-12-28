@@ -72,7 +72,7 @@ final class Store_Parity_Test extends TestCase {
 		$this->memcached = Memcached_Store::factory( $GLOBALS['memcached_servers'] ?? [ '127.0.0.1:11211' ], false );
 		$this->keys = self::get_unique_keys();
 		$this->directory = \sys_get_temp_dir() . '/' . \uniqid( 'unit-tests-parity-', true );
-		$this->opcache = Opcache_Store::factory( $this->directory );
+		$this->opcache = Opcache_Store::factory( $this->directory, \WP_Object_Cache::instance() );
 		$is_reachable = $this->memcached->set( $this->keys['first'], 'reachable', self::GROUP, 60 );
 		$this->assertTrue( $is_reachable, 'Parity is unproven without a Memcached server.' );
 		$this->memcached->delete( $this->keys['first'], self::GROUP );
@@ -85,7 +85,7 @@ final class Store_Parity_Test extends TestCase {
 		In_Memory_Store::reset();
 		$this->opcache->flush();
 		\array_map( \unlink( ... ), [ $this->directory . '/.htaccess', $this->directory . '/index.php', ...(array) \glob( $this->directory . '/*.lock' ) ] );
-		\rmdir( $this->directory );
+		\array_map( \rmdir( ... ), [ ...(array) \glob( $this->directory . '/*.group' ), $this->directory ] );
 		parent::tearDown();
 	}
 

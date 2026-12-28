@@ -51,6 +51,21 @@ final class Cache_Security_Test extends Object_Cache_TestCase {
 	}
 
 
+	/**
+	 * Apache applies a deny rule to every directory below it, unless one has its own.
+	 */
+	public function test_deny_rule_covers_group_directories(): void {
+		$this->object_cache->set( 'goalie', 'brodeur' );
+
+		$file = $this->file_path( 'goalie' );
+
+		$directory = \dirname( $file );
+		$this->assertFileExists( $file, 'The group directory holds the value.' );
+		$this->assertSame( \realpath( WP_CACHE_DIR ), \realpath( \dirname( $directory ) ), 'The group directory is inside of the protected one.' );
+		$this->assertSame( [], \glob( $directory . '/.htaccess' ), 'Nothing replaces the deny rule.' );
+	}
+
+
 	public function test_flush_keeps_directory_protection(): void {
 		$this->object_cache->set( 'goalie', 'brodeur' );
 		$htaccess = WP_CACHE_DIR . DIRECTORY_SEPARATOR . '.htaccess';
@@ -77,6 +92,6 @@ final class Cache_Security_Test extends Object_Cache_TestCase {
 	 */
 	private function file_path( string $key, string $group = 'default' ): string {
 		$store = PrivateAccess::in()->get_private_property( $this->object_cache, 'store' );
-		return (string) PrivateAccess::in()->call_private_method( $store, 'file_path', [ $this->get_cache_key( $key, $group ) ] );
+		return (string) PrivateAccess::in()->call_private_method( $store, 'file_path', [ $this->get_cache_key( $key, $group ), $group ] );
 	}
 }

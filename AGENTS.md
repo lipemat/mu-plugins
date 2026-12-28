@@ -77,10 +77,22 @@ only hold literals, `(object)` casts, and calls to `rebuild()`: `var_export()` a
 method of it. `REBUILT_CLASSES` lists the classes `rebuild()` restores, which must keep all of their state in properties.
 A value holding another class, one object twice, or a shared reference is written as a serialized string.
 
+`Opcache_Store` keeps each blog's copy of a group in a `*.group` directory, and every `last_flushed` file beside those
+directories, where a group flush cannot delete it and one read finds them all. A group flush lists the files before it
+changes the keys, because another request may store values under the new keys right away. It is the one store which looks
+into keys: it asks the cache for a group's `last_flushed` key to name the directory, and recognizes such a key by
+`Groups::FLUSH_KEY`.
+
 Only `Opcache_Store` knows about locks, never `MemcachedStandIn`. It imports each write of the trait under a private name
 and wraps it in `with_lock()`, so a write added to the trait must be wrapped there too. Reads in the trait change nothing:
 an expired item is a miss, which `Opcache_Store` deletes afterward under a lock. A write made while a value is
 serialized never waits for a second lock, so it may fail.
+
+A lock file is only deleted while every lock is taken, and only by the request holding it. `acquire()` then sees that the
+file it waited for has no links left, and starts over on the new one. A group's directory is only deleted under every lock
+too, because a write creates the directory before it moves a file into it.
+
+File names hold too few characters of a hash to be unique, so `find()` compares the full hash stored in the file.
 
 ---
 
