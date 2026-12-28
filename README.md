@@ -81,8 +81,18 @@ never from a request, the database, or any other untrusted source.
 2. `object-cache/memcached.php`, when the `Memcached` class exists.
 3. `object-cache/opcache.php` otherwise.
 
-The cache logic of the Memcached and in-memory handlers lives in `src/Cache/` and reads and writes through a `Store`.
-Only `Memcached_Store` talks to a server.
+The cache logic lives in `src/Cache/` and is shared by every handler, which only picks the `Store` values are kept in.
+Only `Memcached_Store` talks to a server. The other stores follow the same limits, expirations, and counting rules, so
+each handler returns the same results.
+
+### OPcache handler
+
+`object-cache/opcache.php` keeps each value in a PHP file under `WP_CACHE_DIR`, which OPcache serves from memory.
+
+- Values over 1MB and keys over 250 bytes are refused, as on Memcached.
+- Any class which can be serialized is persisted. Arrays without objects are stored as native PHP, which reads much
+  faster.
+- Expired files stay on disk until they are read or the cache is flushed.
 
 ### In-memory handler for tests
 
@@ -116,9 +126,8 @@ back with `include`, so write access to that directory is code execution. The ha
 value as text. Only Apache honors the `.htaccess` — on any other server, point `WP_CACHE_DIR` at a path outside the
 document root.
 
-**Only known classes are persisted.** `var_export()` renders an unrecognised object as `\Some\Class::__set_state(…)`,
-which the next read would execute. Values containing any class outside `lipe/mu/object-cache/set-state-map` stay in the
-runtime cache and are never written to disk. Extend the map to both allow a class and describe how to rebuild it.
+Files only hold literal values. A value containing an object is written as a serialized string, so including the file never
+runs code of a stored class. Reading the value unserializes that string, as Memcached does.
 
 ## Running the tests
 
@@ -131,8 +140,8 @@ OBJECT_CACHE_HANDLER=opcache.php phpunit
 OBJECT_CACHE_HANDLER=in-memory.php phpunit
 ```
 
-The Memcached run includes `Store_Parity_Test`, which makes the same calls on a real server and on the in-memory store,
-and fails when no server is reachable. The pre-commit hook does all three runs.
+The Memcached run includes `Store_Parity_Test`, which makes the same calls on a real server and on the in-memory and
+OPcache stores, and fails when no server is reachable. The pre-commit hook does all three runs.
 
 ## Requirements
 

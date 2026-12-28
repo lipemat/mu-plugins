@@ -4,7 +4,7 @@ declare( strict_types=1 );
 /*
 Plugin Name: Memcached
 Description: MemcacheD backend for the WP Object Cache.
-Version: 10.0.0
+Version: 10.0.1
 Author: Mat Lipe
 
 As of version 6, this requires MemcacheD to be available and
@@ -15,7 +15,6 @@ use Lipe\Mu\Cache\GroupsBatchLastFlushed;
 use Lipe\Mu\Cache\Memcached_Store;
 use Lipe\Mu\Cache\Object_Cache_Base;
 use Lipe\Mu\Cache\ObjectCache;
-use Lipe\Mu\Cache\StoreOperations;
 
 // Stop direct access
 if ( ! \defined( 'ABSPATH' ) ) {
@@ -27,8 +26,6 @@ if ( ! \defined( 'WP_OBJECT_CACHE_COMPRESS' ) ) {
 }
 
 final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache, GroupsBatchLastFlushed {
-	use StoreOperations;
-
 	public const string DEFAULT_GROUP = 'default';
 
 

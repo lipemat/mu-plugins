@@ -16,14 +16,6 @@ final class Cache_Round_Trip_Stats_Memcached_Test extends \Object_Cache_TestCase
 	private const string OTHER_GROUP   = 'unit-tests-other';
 
 
-	public function set_up(): void {
-		parent::set_up();
-		if ( \method_exists( $this->object_cache, 'is_opcache_enabled' ) ) {
-			$this->markTestSkipped( 'The OPcache handler has no store.' );
-		}
-	}
-
-
 	public function test_first_get_in_group_counts_last_flushed_round_trips(): void {
 		$this->object_cache->get( 'absent', self::GROUP );
 

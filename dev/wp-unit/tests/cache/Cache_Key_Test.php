@@ -5,7 +5,6 @@ use Lipe\Mu\Cache\Groups;
 use Lipe\WP_Unit\Utils\PrivateAccess;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\RequiresMethod;
 
 /**
  * Characterization of the built cache key, for every handler.
@@ -159,11 +158,13 @@ final class Cache_Key_Test extends \Object_Cache_TestCase {
 	}
 
 
-	#[RequiresMethod( \WP_Object_Cache::class, 'is_opcache_enabled' )]
 	public function test_file_name_starts_with_group_and_id(): void {
+		if ( 'Opcache' !== PrivateAccess::in()->call_private_method( $this->object_cache, 'get_cache_type' ) ) {
+			$this->markTestSkipped( 'Covered by the run on the OPcache handler.' );
+		}
 		$this->seed_last_flushed( self::GROUP, self::LAST_FLUSHED );
 
-		$path = PrivateAccess::in()->call_private_method( $this->object_cache, 'file_path', [ $this->object_cache->key( 'item/one', self::GROUP ) ] );
+		$path = PrivateAccess::in()->call_private_method( PrivateAccess::in()->get_private_property( $this->object_cache, 'store' ), 'file_path', [ $this->object_cache->key( 'item/one', self::GROUP ) ] );
 
 		$this->assertStringStartsWith( 'unit-tests--item--one--', \basename( $path ) );
 	}

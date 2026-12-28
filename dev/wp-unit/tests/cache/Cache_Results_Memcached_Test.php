@@ -12,14 +12,6 @@ final class Cache_Results_Memcached_Test extends \Object_Cache_TestCase {
 	private const string GROUP = 'unit-tests';
 
 
-	protected function setUp(): void {
-		parent::setUp();
-		if ( \method_exists( $this->object_cache, 'is_opcache_enabled' ) ) {
-			$this->markTestSkipped( 'The OPcache handler has no store.' );
-		}
-	}
-
-
 	public function test_get_stored_negative_one(): void {
 		$this->object_cache->set( 'negative', - 1, self::GROUP );
 		$this->object_cache->flush_runtime();
@@ -127,6 +119,63 @@ final class Cache_Results_Memcached_Test extends \Object_Cache_TestCase {
 	}
 
 
+	public function test_any_class_persists(): void {
+		$term = self::factory()->term->create_and_get( [ 'taxonomy' => 'category' ] );
+		$this->object_cache->set( 'alone', $term, self::GROUP );
+		$this->object_cache->set( 'nested', [ 'terms' => [ $term ] ], self::GROUP );
+		$this->object_cache->flush_runtime();
+
+		$alone = $this->object_cache->get( 'alone', self::GROUP );
+		$nested = $this->object_cache->get( 'nested', self::GROUP );
+
+		$this->assertEquals( $term, $alone, 'An object is stored on its own.' );
+		$this->assertEquals( [ 'terms' => [ $term ] ], $nested, 'An object is stored inside an array.' );
+	}
+
+
+	public function test_expired_key_accepts_add(): void {
+		$this->store_expired( 'lock' );
+
+		$result = $this->object_cache->add( 'lock', 'new', self::GROUP );
+
+		$this->assertTrue( $result, 'An expired lock is free, even when nothing read it.' );
+		$this->assertSame( 'new', $this->object_cache->get( 'lock', self::GROUP, true ), 'The new value is stored.' );
+	}
+
+
+	public function test_expired_key_refuses_replace(): void {
+		$this->store_expired( 'item' );
+
+		$result = $this->object_cache->replace( 'item', 'new', self::GROUP );
+		$this->object_cache->get( 'item', self::GROUP, true, $found );
+
+		$this->assertFalse( $result, 'There is nothing to replace.' );
+		$this->assertFalse( $found, 'Nothing is stored.' );
+	}
+
+
+	public function test_value_over_limit_is_refused(): void {
+		$this->object_cache->set( 'item', 'old', self::GROUP );
+
+		$result = $this->object_cache->set( 'item', \str_repeat( 'a', MB_IN_BYTES ), self::GROUP );
+		$this->object_cache->get( 'item', self::GROUP, true, $found );
+
+		$this->assertFalse( $result, 'The value is over 1MB with its key.' );
+		$this->assertFalse( $found, 'The previous value is removed.' );
+	}
+
+
+	public function test_key_over_limit_is_refused(): void {
+		$id = \str_repeat( 'k', 251 );
+
+		$result = $this->object_cache->set( $id, 'value', self::GROUP );
+		$this->object_cache->get( $id, self::GROUP, true, $found );
+
+		$this->assertFalse( $result, 'The key is over 250 bytes.' );
+		$this->assertFalse( $found, 'Nothing is stored.' );
+	}
+
+
 	/**
 	 * @param \Closure( \WP_Object_Cache, object ): void $write
 	 */
@@ -157,6 +206,17 @@ final class Cache_Results_Memcached_Test extends \Object_Cache_TestCase {
 
 		$this->assertSame( 'stored', $this->object_cache->get( 'item', self::GROUP )->name, "Runtime cache: {$message}" );
 		$this->assertSame( 'stored', $this->object_cache->get( 'item', self::GROUP, true )->name, "Store: {$message}" );
+	}
+
+
+	/**
+	 * Store a value which has expired without anything reading it.
+	 */
+	private function store_expired( string $id ): void {
+		$this->object_cache->set( $id, 'old', self::GROUP );
+		$this->assertSame( 'old', $this->object_cache->get( $id, self::GROUP, true ), 'The key is stored before it expires.' );
+		$this->object_cache->set( $id, 'old', self::GROUP, - 1 );
+		$this->object_cache->flush_runtime();
 	}
 
 

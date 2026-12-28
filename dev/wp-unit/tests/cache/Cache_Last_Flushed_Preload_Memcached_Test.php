@@ -16,14 +16,6 @@ final class Cache_Last_Flushed_Preload_Memcached_Test extends \Object_Cache_Test
 	private const string STORED_FLUSH       = '0.51700000000';
 
 
-	public function set_up(): void {
-		parent::set_up();
-		if ( \method_exists( $this->object_cache, 'is_opcache_enabled' ) ) {
-			$this->markTestSkipped( 'The OPcache handler has no store.' );
-		}
-	}
-
-
 	public function test_blog_groups_share_one_get_multi(): void {
 		$this->object_cache->key( 'item', 'posts' );
 		$this->object_cache->key( 'item', 'options' );

@@ -132,9 +132,12 @@ Done when all four hold.
 # Upgrading to 2.0.0
 
 The Memcached handler returns values as stored, reports missing keys as missing, and treats a non-persistent group like
-a persistent one which only lasts for the request. Search the project for code relying on a **Before** result.
+a persistent one which only lasts for the request. The OPcache handler returns the same results as the Memcached handler.
+Search the project for code relying on a **Before** result.
 
 ## Every group
+
+**Before** is the Memcached handler. [OPcache handler](#opcache-handler) lists what else changes there.
 
 | Call                                       | Before                                        | 2.0.0                                       |
 |--------------------------------------------|-----------------------------------------------|---------------------------------------------|
@@ -151,14 +154,41 @@ a persistent one which only lasts for the request. Search the project for code r
 The whitespace row applies to the OPcache handler too. On both handlers, values stored under a key containing
 whitespace, a control character, or `%` miss once after upgrading.
 
-The OPcache handler ends each file name with a hash of the key, so keys differing only by symbols or letter case no
-longer overwrite each other. Every stored value misses once after upgrading. Run `wp cache flush` to remove the old files.
+## OPcache handler
+
+| Call                                               | Before                                           | 2.0.0                                                    |
+|----------------------------------------------------|--------------------------------------------------|----------------------------------------------------------|
+| Storing a value over 1MB                           | Stored                                           | Returns `false`. `set()` also removes the previous value |
+| Using a key over 250 bytes, with group and salt    | Warns and returns `false`                        | Returns `false`                                          |
+| Storing a class outside of the filtered list       | Kept for the request only                        | Stored                                                   |
+| Keys differing only by symbols or letter case      | Overwrite each other                             | Each has its own value                                   |
+| `add()` on an expired key                          | Returns `false` until something reads the key    | Stores the value                                         |
+| `replace()` on an expired key                      | Stores the value                                 | Returns `false`                                          |
+| `incr()` and `decr()`                              | Reset the expiration to the default              | Keep the expiration                                      |
+| `decr()` on a missing key                          | Stores `0`, returns `0`                          | Stores nothing, returns `false`                          |
+| `incr()` on a missing key                          | Counts from `0`, expiring after the default time | Counts from `0`, and never expires                       |
+| `incr()` and `decr()` with a negative offset       | Count the other way                              | Warn and return `false`                                  |
+| `delete()` or `delete_multiple()` on a missing key | `true`                                           | `false`                                                  |
+| `set_multiple()` with a refused value              | A result for each key                            | The result of the last key, for every key                |
+| `get_multiple()` on a non-persistent group         | `false` for every key                            | The runtime values                                       |
+| `incr()` on a non-number                           | Replaces it with a number                        | Returns `false` and leaves the value                     |
+| An expiration below `0`                            | Stored for the default time                      | Expires at once                                          |
+| `get()` of a stored `null`                         | `false`, `$found` is `false`                     | `null`, `$found` is `true`                               |
+| Changing an object after storing it                | Changes the cached copy for the request          | Leaves the cached copy                                   |
+
+- The `lipe/mu/object-cache/set-state-map` filter is removed. Delete any callback, because every serializable class is now
+  stored.
+- `WP_Object_Cache::is_opcache_enabled()` is removed. Remove any call to it.
+- File names end with a hash of the key and hold a new format, so every stored value misses once after upgrading. Run
+  `wp cache flush` to remove the old files.
 
 ## Non-persistent groups
 
 Core registers `counts`, `plugins`, `theme_json`, and `themes`. A project adds its own through
 `wp_cache_add_non_persistent_groups()`. No call on these groups contacts Memcached. The `cache-groups` module makes
 `counts` and `themes` persistent, so this table only applies to them when that module is disabled.
+
+**Before** is the Memcached handler. The OPcache handler already returned some of the 2.0.0 results.
 
 | Call                           | Before                                            | 2.0.0                             |
 |--------------------------------|---------------------------------------------------|-----------------------------------|
@@ -175,4 +205,4 @@ Core registers `counts`, `plugins`, `theme_json`, and `themes`. A project adds i
 Code calling `add()` to overwrite a value in a non-persistent group must call `set()` instead.
 
 Done when no `wp_cache_add()` call overwrites a value in a non-persistent group, no caller compares a result with a
-**Before** value, and the project's `phpunit` passes.
+**Before** value, neither `set-state-map` nor `is_opcache_enabled` appears in the project, and the project's `phpunit` passes.

@@ -15,14 +15,6 @@ final class Cache_Non_Persistent_Memcached_Test extends \Object_Cache_TestCase {
 	private const string RUNTIME_GROUP = 'unit-tests-runtime';
 
 
-	protected function setUp(): void {
-		parent::setUp();
-		if ( \method_exists( $this->object_cache, 'is_opcache_enabled' ) ) {
-			$this->markTestSkipped( 'The OPcache handler has no store.' );
-		}
-	}
-
-
 	public function test_add_existing_key_keeps_value(): void {
 		$cache = self::cache_without_servers();
 		$cache->set( 'item', 'first', self::RUNTIME_GROUP );

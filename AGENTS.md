@@ -31,18 +31,18 @@ would run it outside WordPress, from this package's own phpunit and phpstan boot
       theme calls (`escape`, `memoize`, `template-crumbs`) and for hooks which must also apply during an install (`disable-core-features`). `LIPE_MU_DISABLED_MODULES` still applies.
 - `object-cache/` — `base.php` declares the `wp_cache_*` functions and requires a handler; `memcached.php`,
   `opcache.php`, and `in-memory.php` each declare a global `WP_Object_Cache` which can be constructed without arguments,
-  because `wp-unit` builds a new one for every test. `memcached.php` and `in-memory.php` only pick their store;
-  `opcache.php` still carries its own operations. `in-memory.php` is for test suites and only loads when
-  `OBJECT_CACHE_HANDLER` names it.
+  because `wp-unit` builds a new one for every test. A handler only picks its store. `in-memory.php` is for test suites
+  and only loads when `OBJECT_CACHE_HANDLER` names it.
 - `stubs/` — the two files a consuming project copies and owns.
 - `dev/stubs/stubs.php` — symbols phpstan cannot discover on its own, reached through `scanFiles` and never loaded at
   runtime. `load.php` is analysed, but phpstan only picks up a `define()` whose value is a constant expression, so a
   computed constant used from another file is declared here.
-- `src/Cache/` — the `ObjectCache` interface, `Object_Cache_Base` holding the keys, groups, and runtime cache of every
-  handler, `StoreOperations` holding every operation of a handler which keeps its values in a `Store`, `Groups` holding one
+- `src/Cache/` — the `ObjectCache` interface, `Object_Cache_Base` holding the keys, groups, runtime cache, and operations of
+  every handler, `Groups` holding one
   prefix's `group_last_flushed` values, `GroupsBatchLastFlushed` for handlers which preload every `group_last_flushed` key of a
-  prefix in one round trip, the `Store` interface with its `Memcached_Store` and `In_Memory_Store`, `Memcached_Rules` holding the server's limits,
-  expirations, and counting for stores without a server, and `Stats` recording operation stats while `WP_DEBUG` is on. The cache keeps
+  prefix in one round trip, the `Store` interface with its `Memcached_Store`, `In_Memory_Store`, and `Opcache_Store`, `Memcached_Rules` holding the
+  server's limits, expirations, and counting, `ServerOperations` applying those rules to every call of a store without a
+  server, and `Stats` recording operation stats while `WP_DEBUG` is on. The cache keeps
   `cache_hits`, `cache_misses`, and `stats` as public properties because Query Monitor reads them with
   `get_object_vars()`.
 - `css/` — Sass sources beside their committed `.css` and `.css.map` output. No build step runs on install, so a
@@ -53,10 +53,12 @@ would run it outside WordPress, from this package's own phpunit and phpstan boot
 
 ## Rules
 
-Cache logic (cloning, stats, runtime cache, return values) belongs in `Object_Cache_Base` or `StoreOperations`, never in
+Cache logic (cloning, stats, runtime cache, return values) belongs in `Object_Cache_Base`, never in
 a store. A non-persistent group returns what a persistent group would, from the runtime cache alone: no call on one may
 contact the store. A store receives built keys and only moves values; `Memcached_Store` is the only class which calls
-`\Memcached`, and `Memcached_Rules` never may, because OPcache runs where the extension is missing. Stores implement an interface because the PHPStan rules only allow `Object_Cache_Base` to be extended.
+`\Memcached`, and `Memcached_Rules` never may, because OPcache runs where the extension is missing. `In_Memory_Store`
+and `Opcache_Store` only find, save, and remove items: anything deciding a result belongs in `ServerOperations` or
+`Memcached_Rules`. Stores implement an interface because the PHPStan rules only allow `Object_Cache_Base` to be extended.
 
 Every global function a module declares is listed against that module in `load.php`, which checks the names with
 `\function_exists()` before requiring the file and skips the whole module when one is taken. The check lives there
@@ -70,8 +72,9 @@ Per-project values reach the package through the `LIPE_MU_*` constants defined i
 `load.php` keeps its own helpers in the `Lipe\MU` namespace. Its one global is `LIPE_MU_PATH`, which describes the
 package rather than the project and doubles as the second-load guard, so a stub leaves it to `load.php`.
 
-The opcache handler writes PHP into `WP_CACHE_DIR` and `include`s it back. Anything reaching that file is executed,
-so a value is written only when every object inside it appears in `get_set_state_map()`.
+`Opcache_Store` writes PHP into `WP_CACHE_DIR` and `include`s it back. Anything reaching that file is executed, so it may
+only hold literals: `var_export()` an object and the next read calls a method of its class. A value holding an object or
+a reference is written as a serialized string.
 
 ---
 

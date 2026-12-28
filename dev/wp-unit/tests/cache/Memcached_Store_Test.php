@@ -23,10 +23,11 @@ final class Memcached_Store_Test extends \WP_UnitTestCase {
 
 
 	public static function setUpBeforeClass(): void {
-		parent::setUpBeforeClass();
+		// Skipping skips `tearDownAfterClass()`, which every started class needs.
 		if ( 'Memcached' !== PrivateAccess::in()->call_private_method( \WP_Object_Cache::instance(), 'get_cache_type' ) ) {
 			self::markTestSkipped( 'Covered by the run on the Memcached handler.' );
 		}
+		parent::setUpBeforeClass();
 	}
 
 	protected function tearDown(): void {

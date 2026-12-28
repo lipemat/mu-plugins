@@ -1,17 +1,24 @@
 <?php
 declare( strict_types=1 );
 
+use Lipe\Mu\Cache\Opcache_Store;
 use Lipe\WP_Unit\Utils\PrivateAccess;
 use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\RequiresMethod;
 
 /**
  * A cache file miss kept in the opcache runtime cache.
  */
 #[CoversClass( \WP_Object_Cache::class )]
-#[RequiresMethod( \WP_Object_Cache::class, 'is_opcache_enabled' )]
 final class Cache_Get_Miss_Opcache_Test extends \Object_Cache_TestCase {
 	private const string GROUP = 'unit-tests';
+
+
+	protected function setUp(): void {
+		parent::setUp();
+		if ( 'Opcache' !== PrivateAccess::in()->call_private_method( $this->object_cache, 'get_cache_type' ) ) {
+			$this->markTestSkipped( 'Covered by the run on the OPcache handler.' );
+		}
+	}
 
 
 	public function test_get_repeated_miss_skips_cache_file(): void {
@@ -46,7 +53,7 @@ final class Cache_Get_Miss_Opcache_Test extends \Object_Cache_TestCase {
 
 	public function test_get_expired_deletes_cache_file(): void {
 		self::store_late_in_file( $this->object_cache, 'value', \time() - 1 );
-		$file = PrivateAccess::in()->call_private_method( $this->object_cache, 'file_path', [ $this->get_cache_key( 'late', self::GROUP ) ] );
+		$file = PrivateAccess::in()->call_private_method( PrivateAccess::in()->get_private_property( $this->object_cache, 'store' ), 'file_path', [ $this->get_cache_key( 'late', self::GROUP ) ] );
 		self::assertFileExists( $file, 'The expired entry is on disk before the read.' );
 
 		$this->object_cache->get( 'late', self::GROUP );
@@ -83,6 +90,8 @@ final class Cache_Get_Miss_Opcache_Test extends \Object_Cache_TestCase {
 	 * Write `late` straight to its cache file, bypassing this request's runtime cache.
 	 */
 	private static function store_late_in_file( \WP_Object_Cache $cache, string|bool $value, int $expires ): void {
-		PrivateAccess::in()->call_private_method( $cache, 'write_file', [ $cache->key( 'late', self::GROUP ), $expires, \var_export( $value, true ) ] );
+		$store = PrivateAccess::in()->get_private_property( $cache, 'store' );
+		self::assertInstanceOf( Opcache_Store::class, $store );
+		$store->set( $cache->key( 'late', self::GROUP ), $value, self::GROUP, $expires );
 	}
 }

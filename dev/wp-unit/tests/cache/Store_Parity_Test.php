@@ -4,6 +4,7 @@ declare( strict_types=1 );
 use Lipe\Mu\Cache\In_Memory_Store;
 use Lipe\Mu\Cache\Memcached_Rules;
 use Lipe\Mu\Cache\Memcached_Store;
+use Lipe\Mu\Cache\Opcache_Store;
 use Lipe\Mu\Cache\Store;
 use Lipe\WP_Unit\Utils\PrivateAccess;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -29,6 +30,7 @@ use PHPUnit\Framework\TestCase;
  */
 #[CoversClass( In_Memory_Store::class )]
 #[CoversClass( Memcached_Rules::class )]
+#[CoversClass( Opcache_Store::class )]
 final class Store_Parity_Test extends TestCase {
 	private const string GROUP = 'unit-tests-parity';
 
@@ -43,6 +45,13 @@ final class Store_Parity_Test extends TestCase {
 	private const int LARGEST_SERIALIZED = 1_048_263;
 
 	private Memcached_Store $memcached;
+
+	/**
+	 * Kept out of `WP_CACHE_DIR`, which holds the site's own cache.
+	 */
+	private string $directory;
+
+	private Opcache_Store $opcache;
 
 	/**
 	 * @phpstan-var KEYS
@@ -61,6 +70,8 @@ final class Store_Parity_Test extends TestCase {
 		parent::setUp();
 		$this->memcached = Memcached_Store::factory( $GLOBALS['memcached_servers'] ?? [ '127.0.0.1:11211' ], false );
 		$this->keys = self::get_unique_keys();
+		$this->directory = \sys_get_temp_dir() . '/' . \uniqid( 'unit-tests-parity-', true );
+		$this->opcache = Opcache_Store::factory( $this->directory );
 		$is_reachable = $this->memcached->set( $this->keys['first'], 'reachable', self::GROUP, 60 );
 		$this->assertTrue( $is_reachable, 'Parity is unproven without a Memcached server.' );
 		$this->memcached->delete( $this->keys['first'], self::GROUP );
@@ -71,6 +82,9 @@ final class Store_Parity_Test extends TestCase {
 		$this->memcached->delete_multiple( \array_values( $this->keys ), self::GROUP );
 		$this->memcached->close();
 		In_Memory_Store::reset();
+		$this->opcache->flush();
+		\array_map( \unlink( ... ), [ $this->directory . '/.htaccess', $this->directory . '/index.php' ] );
+		\rmdir( $this->directory );
 		parent::tearDown();
 	}
 
@@ -88,9 +102,11 @@ final class Store_Parity_Test extends TestCase {
 	public function test_results_match_memcached( \Closure $calls, string $message ): void {
 		$expected = self::record( $calls, $this->memcached, $this->keys );
 
-		$actual = self::record( $calls, In_Memory_Store::factory(), $this->keys );
+		$from_memory = self::record( $calls, In_Memory_Store::factory(), $this->keys );
+		$from_opcache = self::record( $calls, $this->opcache, $this->keys );
 
-		$this->assertSame( $expected, $actual, $message );
+		$this->assertSame( $expected, $from_memory, "In-memory: {$message}" );
+		$this->assertSame( $expected, $from_opcache, "OPcache: {$message}" );
 	}
 
 
@@ -101,14 +117,17 @@ final class Store_Parity_Test extends TestCase {
 		$in_memory = In_Memory_Store::factory();
 		self::store_expiring( $this->memcached, $this->keys );
 		self::store_expiring( $in_memory, $this->keys );
+		self::store_expiring( $this->opcache, $this->keys );
 		$before = self::record( self::read_all( ... ), $this->memcached, $this->keys );
 		\usleep( 2_200_000 );
 
 		$expected = self::record( self::use_expired( ... ), $this->memcached, $this->keys );
-		$actual = self::record( self::use_expired( ... ), $in_memory, $this->keys );
+		$from_memory = self::record( self::use_expired( ... ), $in_memory, $this->keys );
+		$from_opcache = self::record( self::use_expired( ... ), $this->opcache, $this->keys );
 
 		$this->assertStringContainsString( 'i:6;', $before, 'The incremented value is stored before it expires.' );
-		$this->assertSame( $expected, $actual, 'Counting keeps the expiration, and an expired key is missing for every call.' );
+		$this->assertSame( $expected, $from_memory, 'In-memory: counting keeps the expiration, and an expired key is missing for every call.' );
+		$this->assertSame( $expected, $from_opcache, 'OPcache: counting keeps the expiration, and an expired key is missing for every call.' );
 	}
 
 
@@ -127,9 +146,11 @@ final class Store_Parity_Test extends TestCase {
 		};
 
 		$expected = self::record( $calls, $this->memcached, $this->keys );
-		$actual = self::record( $calls, In_Memory_Store::factory(), $this->keys );
+		$from_memory = self::record( $calls, In_Memory_Store::factory(), $this->keys );
+		$from_opcache = self::record( $calls, $this->opcache, $this->keys );
 
-		$this->assertSame( $expected, $actual );
+		$this->assertSame( $expected, $from_memory, 'In-memory keeps the full value.' );
+		$this->assertSame( $expected, $from_opcache, 'OPcache keeps the full value.' );
 	}
 
 
@@ -297,6 +318,11 @@ final class Store_Parity_Test extends TestCase {
 		$nested->child = new \stdClass();
 		$nested->child->name = 'nested';
 
+		$shared = 'shared';
+		$references = [ &$shared, 'again' => &$shared ];
+		$recursive = [ 'name' => 'recursive' ];
+		$recursive['self'] = &$recursive;
+
 		$types = [
 			'null'                     => null,
 			'true'                     => true,
@@ -324,6 +350,10 @@ final class Store_Parity_Test extends TestCase {
 			'serialized string'        => 'a:1:{i:0;i:1;}',
 			'empty array'              => [],
 			'nested array'             => [ 1, 'two' => [ 'three' => null, 'four' => 4.0 ], 5 => false ],
+			'array of floats'          => [ 1.1, 2.0, 0.1 + 0.2, 1e25, - 0.0, INF, - INF, NAN ],
+			'array of code'            => [ "'; exit; //" => "\\'; exit; //", '<?php' => '?> <?php exit;', '$x' => "{\$x}\0\r\n" ],
+			'references'               => $references,
+			'recursive array'          => $recursive,
 			'empty object'             => new \stdClass(),
 			'nested object'            => $nested,
 			'one object twice'         => [ $nested, $nested ],
@@ -529,7 +559,23 @@ final class Store_Parity_Test extends TestCase {
 			'negative beyond 30 days'  => fn(): int => - 2_592_001,
 		];
 
-		return \array_map( function( \Closure $expire ): array {
+		$cases = [];
+		foreach ( [ 'add', 'replace', 'increment', 'decrement', 'delete' ] as $method ) {
+			$cases[ "{$method} expired and unread" ] = [
+				'calls'   => function( Store $store, array $keys ) use ( $method ): array {
+					$store->set( $keys['first'], 5, self::GROUP, - 1 );
+					$result = match ( $method ) {
+						'add', 'replace' => $store->{$method}( $keys['first'], 'new', self::GROUP, 60 ),
+						'delete'         => $store->delete( $keys['first'], self::GROUP ),
+						default          => $store->{$method}( $keys['first'], 1, self::GROUP ),
+					};
+					return [ $result, self::read( $store, $keys['first'] ) ];
+				},
+				'message' => 'An expired key is missing before anything reads it.',
+			];
+		}
+
+		return $cases + \array_map( function( \Closure $expire ): array {
 			return [
 				'calls'   => function( Store $store, array $keys ) use ( $expire ): array {
 					$store->set( $keys['third'], 'old', self::GROUP, 60 );

@@ -7,7 +7,7 @@ use PHPUnit\Framework\Attributes\RequiresMethod;
  * @author  Mat Lipe
  * @since   October 2018
  *
- * @version 1.1.1
+ * @version 1.2.0
  */
 class Cache_All_Test extends Object_Cache_TestCase {
 
@@ -67,16 +67,9 @@ class Cache_All_Test extends Object_Cache_TestCase {
 		$thirty = 60 * 60 * 24 * 30;
 		// 30 days and 1 second;
 		$over_30 = 60 * 60 * 24 * 30 + 1;
-		if ( 'Opcache' === PrivateAccess::in()->call_private_method( $this->object_cache, 'get_cache_type' ) ) {
-			// opcache result
-			$this->assertEquals( time() + $this->object_cache->default_expiration, call_private_method( $this->object_cache, 'convert_expire_time', [ 0 ] ) );
-			$this->assertEquals( time() + $this->object_cache->default_expiration, call_private_method( $this->object_cache, 'convert_expire_time', [ 0 ] ) );
-			$this->assertEquals( time() + $thirty, call_private_method( $this->object_cache, 'convert_expire_time', [ $thirty ] ) );
-		} else {
-			$this->assertEquals( $this->object_cache->default_expiration, call_private_method( $this->object_cache, 'convert_expire_time', [ 0 ] ) );
-			$this->assertEquals( $thirty, call_private_method( $this->object_cache, 'convert_expire_time', [ $thirty ] ) );
-		}
-		$this->assertEquals( time() + $over_30, call_private_method( $this->object_cache, 'convert_expire_time', [ $over_30 ] ) );
+		$this->assertEquals( $this->object_cache->default_expiration, PrivateAccess::in()->call_private_method( $this->object_cache, 'convert_expire_time', [ 0 ] ) );
+		$this->assertEquals( $thirty, PrivateAccess::in()->call_private_method( $this->object_cache, 'convert_expire_time', [ $thirty ] ) );
+		$this->assertEquals( time() + $over_30, PrivateAccess::in()->call_private_method( $this->object_cache, 'convert_expire_time', [ $over_30 ] ) );
 
 		$this->assertTrue( $this->object_cache->add( $key, $value, $group, $over_30 ) );
 		$this->assertCachePropertyAndExternal( $key, $value, $group );
@@ -91,21 +84,5 @@ class Cache_All_Test extends Object_Cache_TestCase {
 			], $this->object_cache->set_multiple( [ $key . '-set-multi' => $value ], $group, $over_30 ) );
 			$this->assertCachePropertyAndExternal( $key . '-set-multi', $value, $group );
 		}
-	}
-
-
-	#[RequiresMethod( \WP_Object_Cache::class, 'is_opcache_enabled' )]
-	public function test_flush_deletes_cache_files_from_disk(): void {
-		$key = 'flush-disk-' . microtime( true );
-		$group = 'flush-disk';
-
-		$this->object_cache->set( $key, 'brodeur', $group );
-
-		$file = PrivateAccess::in()->call_private_method( $this->object_cache, 'file_path', [ $this->object_cache->key( $key, $group ) ] );
-		$this->assertFileExists( $file, 'Cache file should be written to disk.' );
-
-		$this->assertTrue( $this->object_cache->flush(), 'Flush should report success.' );
-
-		$this->assertFileDoesNotExist( $file, 'Flush must delete the cache file from disk.' );
 	}
 }

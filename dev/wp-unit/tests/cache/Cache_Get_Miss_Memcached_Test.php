@@ -15,14 +15,6 @@ final class Cache_Get_Miss_Memcached_Test extends \Object_Cache_TestCase {
 	private const string GROUP = 'unit-tests';
 
 
-	public function set_up(): void {
-		parent::set_up();
-		if ( \method_exists( $this->object_cache, 'is_opcache_enabled' ) ) {
-			$this->markTestSkipped( 'The OPcache handler has no store.' );
-		}
-	}
-
-
 	public function test_get_repeated_miss_skips_backend(): void {
 		$this->object_cache->get( 'absent', self::GROUP );
 		$external = $this->object_cache->stats['external'];
