@@ -15,7 +15,7 @@ declare( strict_types=1 );
  *
  * @see     stubs/object-cache.php
  *
- * @version 8.2.1
+ * @version 8.3.0
  */
 
 // Stop direct access
@@ -39,6 +39,9 @@ require_once __DIR__ . '/../src/Cache/GroupsBatchLastFlushed.php';
 require_once __DIR__ . '/../src/Cache/Groups.php';
 require_once __DIR__ . '/../src/Cache/Stats.php';
 require_once __DIR__ . '/../src/Cache/Object_Cache_Base.php';
+require_once __DIR__ . '/../src/Cache/Store.php';
+require_once __DIR__ . '/../src/Cache/StoreOperations.php';
+require_once __DIR__ . '/../src/Cache/Memcached_Store.php';
 
 /**
  * Adds data to the cache, if the cache key does not already exist.
@@ -186,7 +189,7 @@ function wp_cache_set_multiple( array $keys, string $group = WP_Object_Cache::DE
  * @param int        $offset The amount by which to increment the item's value. Default is 1.
  * @param string     $group  The group the key is in.
  *
- * @return int
+ * @return false|int
  */
 function wp_cache_incr( int|string $key, int $offset = 1, string $group = WP_Object_Cache::DEFAULT_GROUP ): false|int {
 	return WP_Object_Cache::instance()->incr( $key, $offset, $group );

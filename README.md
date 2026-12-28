@@ -80,6 +80,9 @@ never from a request, the database, or any other untrusted source.
 2. `object-cache/memcached.php`, when the `Memcached` class exists.
 3. `object-cache/opcache.php` otherwise.
 
+The Memcached handler's cache logic lives in `src/Cache/` and reads and writes through a `Store`. Only
+`Memcached_Store` talks to a server.
+
 ### Security notes
 
 **`WP_CACHE_KEY_SALT` defaults to `DB_NAME`.** Every key is salted with it so sites sharing a Memcached instance cannot

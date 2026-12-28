@@ -1,6 +1,8 @@
 <?php
 declare( strict_types=1 );
 
+use Lipe\Mu\Cache\Memcached_Store;
+use Lipe\Mu\Cache\Store;
 use Lipe\WP_Unit\Utils\PrivateAccess;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -118,8 +120,10 @@ final class Cache_Get_Miss_Memcached_Test extends \Object_Cache_TestCase {
 		$server = new \Memcached();
 		$server->setOption( \Memcached::OPT_CONNECT_TIMEOUT, 50 );
 		$server->addServer( '127.0.0.1', 1 );
+		$store = Memcached_Store::factory( [], false );
+		PrivateAccess::in()->set_private_property( $store, 'mc', [ \WP_Object_Cache::DEFAULT_GROUP => $server ] );
 		$cache = new \WP_Object_Cache();
-		PrivateAccess::in()->set_private_property( $cache, 'mc', [ \WP_Object_Cache::DEFAULT_GROUP => $server ] );
+		PrivateAccess::in()->set_private_property( $cache, 'store', $store );
 		return $cache;
 	}
 
@@ -128,9 +132,9 @@ final class Cache_Get_Miss_Memcached_Test extends \Object_Cache_TestCase {
 	 * Write `late` straight to Memcached, bypassing this request's runtime cache.
 	 */
 	private static function store_late_in_backend( \WP_Object_Cache $cache, int|bool $value ): void {
-		$mc = PrivateAccess::in()->call_private_method( $cache, 'get_mc', [ self::GROUP ] );
-		self::assertInstanceOf( \Memcached::class, $mc );
-		$mc->set( $cache->key( 'late', self::GROUP ), $value );
+		$store = PrivateAccess::in()->get_private_property( $cache, 'store' );
+		self::assertInstanceOf( Store::class, $store );
+		$store->set( $cache->key( 'late', self::GROUP ), $value, self::GROUP );
 	}
 
 

@@ -30,14 +30,16 @@ would run it outside WordPress, from this package's own phpunit and phpstan boot
     - `installing` — optional, default `false`. `true` loads the module during `wp_installing()`, for API modules a
       theme calls (`escape`, `memoize`, `template-crumbs`) and for hooks which must also apply during an install (`disable-core-features`). `LIPE_MU_DISABLED_MODULES` still applies.
 - `object-cache/` — `base.php` declares the `wp_cache_*` functions and requires a handler; `memcached.php` and
-  `opcache.php` each declare a global `WP_Object_Cache`.
+  `opcache.php` each declare a global `WP_Object_Cache` which can be constructed without arguments, because `wp-unit`
+  builds a new one for every test. `memcached.php` only picks its store; `opcache.php` still carries its own operations.
 - `stubs/` — the two files a consuming project copies and owns.
 - `dev/stubs/stubs.php` — symbols phpstan cannot discover on its own, reached through `scanFiles` and never loaded at
   runtime. `load.php` is analysed, but phpstan only picks up a `define()` whose value is a constant expression, so a
   computed constant used from another file is declared here.
-- `src/Cache/` — the `ObjectCache` interface, the `Object_Cache_Base` shared implementation, `Groups` holding one
+- `src/Cache/` — the `ObjectCache` interface, `Object_Cache_Base` holding the keys, groups, and runtime cache of every
+  handler, `StoreOperations` holding every operation of a handler which keeps its values in a `Store`, `Groups` holding one
   prefix's `group_last_flushed` values, `GroupsBatchLastFlushed` for handlers which preload every `group_last_flushed` key of a
-  prefix in one round trip, and `Stats` recording operation stats while `WP_DEBUG` is on. The cache keeps
+  prefix in one round trip, the `Store` interface with its `Memcached_Store`, and `Stats` recording operation stats while `WP_DEBUG` is on. The cache keeps
   `cache_hits`, `cache_misses`, and `stats` as public properties because Query Monitor reads them with
   `get_object_vars()`.
 - `css/` — Sass sources beside their committed `.css` and `.css.map` output. No build step runs on install, so a
@@ -47,6 +49,10 @@ would run it outside WordPress, from this package's own phpunit and phpstan boot
   `content_url` is filtered by plugins which load after `load.php`.
 
 ## Rules
+
+Cache logic (cloning, stats, runtime cache, return values) belongs in `Object_Cache_Base` or `StoreOperations`, never in
+a store. A store receives built keys and only moves values; `Memcached_Store` is the only class which calls
+`\Memcached`. Stores implement an interface because the PHPStan rules only allow `Object_Cache_Base` to be extended.
 
 Every global function a module declares is listed against that module in `load.php`, which checks the names with
 `\function_exists()` before requiring the file and skips the whole module when one is taken. The check lives there
