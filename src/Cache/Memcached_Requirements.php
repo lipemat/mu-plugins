@@ -16,7 +16,7 @@ namespace Lipe\Mu\Cache;
  *
  * @phpstan-type TYPE self::TYPE_*
  */
-final class Memcached_Rules {
+final class Memcached_Requirements {
 	public const string TYPE_BOOL       = 'bool';
 	public const string TYPE_FLOAT      = 'float';
 	public const string TYPE_INT        = 'int';

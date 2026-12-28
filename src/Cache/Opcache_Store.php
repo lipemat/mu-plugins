@@ -61,14 +61,14 @@ final class Opcache_Store implements Store {
 	/**
 	 * Create the cache directory.
 	 *
-	 * @param string          $directory - Directory holding the files.
-	 * @param Memcached_Rules $rules     - Rules of the server this store stands in for.
+	 * @param string                 $directory - Directory holding the files.
+	 * @param Memcached_Requirements $rules     - Rules of the server this store stands in for.
 	 *
 	 * @throws \RuntimeException When the directory cannot be created.
 	 */
 	public function __construct(
 		private readonly string $directory,
-		Memcached_Rules $rules
+		Memcached_Requirements $rules
 	) {
 		$this->rules = $rules;
 
@@ -500,6 +500,6 @@ final class Opcache_Store implements Store {
 	 * @return self
 	 */
 	public static function factory( string $directory ): self {
-		return new self( $directory, Memcached_Rules::factory() );
+		return new self( $directory, Memcached_Requirements::factory() );
 	}
 }

@@ -62,7 +62,7 @@ require_once __DIR__ . '/../src/Cache/Stats.php';
 require_once __DIR__ . '/../src/Cache/Object_Cache_Base.php';
 require_once __DIR__ . '/../src/Cache/Store.php';
 require_once __DIR__ . '/../src/Cache/Memcached_Store.php';
-require_once __DIR__ . '/../src/Cache/Memcached_Rules.php';
+require_once __DIR__ . '/../src/Cache/Memcached_Requirements.php';
 require_once __DIR__ . '/../src/Cache/MemcachedStandIn.php';
 require_once __DIR__ . '/../src/Cache/In_Memory_Store.php';
 require_once __DIR__ . '/../src/Cache/Opcache_Store.php';

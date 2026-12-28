@@ -2,7 +2,7 @@
 declare( strict_types=1 );
 
 use Lipe\Mu\Cache\In_Memory_Store;
-use Lipe\Mu\Cache\Memcached_Rules;
+use Lipe\Mu\Cache\Memcached_Requirements;
 use Lipe\Mu\Cache\Memcached_Store;
 use Lipe\Mu\Cache\Opcache_Store;
 use Lipe\Mu\Cache\Store;
@@ -29,7 +29,7 @@ use PHPUnit\Framework\TestCase;
  * }
  */
 #[CoversClass( In_Memory_Store::class )]
-#[CoversClass( Memcached_Rules::class )]
+#[CoversClass( Memcached_Requirements::class )]
 #[CoversClass( Opcache_Store::class )]
 final class Store_Parity_Test extends TestCase {
 	private const string GROUP = 'unit-tests-parity';
@@ -65,6 +65,7 @@ final class Store_Parity_Test extends TestCase {
 			self::markTestSkipped( 'Covered by the run on the Memcached handler.' );
 		}
 	}
+
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -548,20 +549,20 @@ final class Store_Parity_Test extends TestCase {
 	 */
 	public static function providerExpirations(): array {
 		$expirations = [
-			'never'                    => fn(): int => 0,
-			'one minute'               => fn(): int => 60,
-			'exactly 30 days'          => fn(): int => 2_592_000,
-			'over 30 days in seconds'  => fn(): int => 2_592_001,
-			'timestamp ahead'          => fn(): int => \time() + 100,
-			'timestamp over 30 days'   => fn(): int => \time() + 2_592_001,
-			'timestamp passed'         => fn(): int => \time() - 100,
-			'negative'                 => fn(): int => - 1,
-			'negative beyond 30 days'  => fn(): int => - 2_592_001,
+			'never'                   => fn(): int => 0,
+			'one minute'              => fn(): int => 60,
+			'exactly 30 days'         => fn(): int => 2_592_000,
+			'over 30 days in seconds' => fn(): int => 2_592_001,
+			'timestamp ahead'         => fn(): int => \time() + 100,
+			'timestamp over 30 days'  => fn(): int => \time() + 2_592_001,
+			'timestamp passed'        => fn(): int => \time() - 100,
+			'negative'                => fn(): int => - 1,
+			'negative beyond 30 days' => fn(): int => - 2_592_001,
 		];
 
 		$cases = [];
 		foreach ( [ 'add', 'replace', 'increment', 'decrement', 'delete' ] as $method ) {
-			$cases[ "{$method} expired and unread" ] = [
+			$cases["{$method} expired and unread"] = [
 				'calls'   => function( Store $store, array $keys ) use ( $method ): array {
 					$store->set( $keys['first'], 5, self::GROUP, - 1 );
 					$result = match ( $method ) {
@@ -576,25 +577,25 @@ final class Store_Parity_Test extends TestCase {
 		}
 
 		return $cases + \array_map( function( \Closure $expire ): array {
-			return [
-				'calls'   => function( Store $store, array $keys ) use ( $expire ): array {
-					$store->set( $keys['third'], 'old', self::GROUP, 60 );
-					return [
-						$store->set( $keys['first'], 'set', self::GROUP, $expire() ),
-						$store->add( $keys['second'], 'added', self::GROUP, $expire() ),
-						$store->replace( $keys['third'], 'replaced', self::GROUP, $expire() ),
-						$store->set_multiple( [ $keys['unicode'] => 'multiple' ], self::GROUP, $expire() ),
-						self::read( $store, $keys['first'] ),
-						self::read_all( $store, $keys ),
-						$store->add( $keys['first'], 'again', self::GROUP, 60 ),
-						$store->replace( $keys['second'], 'again', self::GROUP, 60 ),
-						$store->delete( $keys['third'], self::GROUP ),
-						$store->increment( $keys['unicode'], 1, self::GROUP ),
-					];
-				},
-				'message' => 'An expired key is missing for every call.',
-			];
-		}, $expirations );
+				return [
+					'calls'   => function( Store $store, array $keys ) use ( $expire ): array {
+						$store->set( $keys['third'], 'old', self::GROUP, 60 );
+						return [
+							$store->set( $keys['first'], 'set', self::GROUP, $expire() ),
+							$store->add( $keys['second'], 'added', self::GROUP, $expire() ),
+							$store->replace( $keys['third'], 'replaced', self::GROUP, $expire() ),
+							$store->set_multiple( [ $keys['unicode'] => 'multiple' ], self::GROUP, $expire() ),
+							self::read( $store, $keys['first'] ),
+							self::read_all( $store, $keys ),
+							$store->add( $keys['first'], 'again', self::GROUP, 60 ),
+							$store->replace( $keys['second'], 'again', self::GROUP, 60 ),
+							$store->delete( $keys['third'], self::GROUP ),
+							$store->increment( $keys['unicode'], 1, self::GROUP ),
+						];
+					},
+					'message' => 'An expired key is missing for every call.',
+				];
+			}, $expirations );
 	}
 
 
@@ -649,7 +650,7 @@ final class Store_Parity_Test extends TestCase {
 
 		$cases = [];
 		foreach ( $values as $name => $value ) {
-			$cases[ "count {$name}" ] = [
+			$cases["count {$name}"] = [
 				'calls'   => function( Store $store, array $keys ) use ( $value ): array {
 					$store->set_multiple( \array_fill_keys( [ $keys['first'], $keys['second'], $keys['third'], $keys['unicode'] ], $value ), self::GROUP, 60 );
 					return [
@@ -710,19 +711,19 @@ final class Store_Parity_Test extends TestCase {
 	 */
 	public static function providerLimits(): array {
 		$cases = [
-			'longest key'                      => [
+			'longest key'                  => [
 				'calls'   => function( Store $store, array $keys ): array {
 					return self::use_key( $store, $keys['longest'] );
 				},
 				'message' => 'A 250 byte key works.',
 			],
-			'key too long'                     => [
+			'key too long'                 => [
 				'calls'   => function( Store $store, array $keys ): array {
 					return self::use_key( $store, $keys['too-long'] );
 				},
 				'message' => 'Every call refuses a 251 byte key.',
 			],
-			'key too long among others'        => [
+			'key too long among others'    => [
 				'calls'   => function( Store $store, array $keys ): array {
 					return [
 						$store->set_multiple( [ $keys['first'] => 1, $keys['too-long'] => 2, $keys['second'] => 3 ], self::GROUP, 60 ),
@@ -732,7 +733,7 @@ final class Store_Parity_Test extends TestCase {
 				},
 				'message' => 'The long key is skipped.',
 			],
-			'key too long comes last'          => [
+			'key too long comes last'      => [
 				'calls'   => function( Store $store, array $keys ): array {
 					return [
 						$store->set_multiple( [ $keys['first'] => 1, $keys['too-long'] => 2 ], self::GROUP, 60 ),
@@ -741,7 +742,7 @@ final class Store_Parity_Test extends TestCase {
 				},
 				'message' => '`set_multiple()` reports its last key.',
 			],
-			'value too large among others'     => [
+			'value too large among others' => [
 				'calls'   => function( Store $store, array $keys ): array {
 					$store->set( $keys['longest'], 'old', self::GROUP, 60 );
 					$huge = \str_repeat( 'a', self::LARGEST_STRING + 1 );
@@ -752,7 +753,7 @@ final class Store_Parity_Test extends TestCase {
 				},
 				'message' => 'The large value is skipped and its key removed.',
 			],
-			'value too large comes last'       => [
+			'value too large comes last'   => [
 				'calls'   => function( Store $store, array $keys ): array {
 					$huge = \str_repeat( 'a', self::LARGEST_STRING + 1 );
 					return [
@@ -787,8 +788,8 @@ final class Store_Parity_Test extends TestCase {
 	 */
 	public static function providerUnserializable(): array {
 		$values = [
-			'closure'        => fn(): \Closure => fn(): int => 1,
-			'nested closure' => fn(): array => [ 'callback' => fn(): int => 1 ],
+			'closure'         => fn(): \Closure => fn(): int => 1,
+			'nested closure'  => fn(): array => [ 'callback' => fn(): int => 1 ],
 			'anonymous class' => fn(): object => new class() {
 			},
 		];

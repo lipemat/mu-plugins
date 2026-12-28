@@ -196,7 +196,7 @@ abstract class Object_Cache_Base {
 	 */
 	private function get_runtime_count( string $key ): ?int {
 		$value = $this->cache[ $key ] ?? false;
-		$rules = Memcached_Rules::factory();
+		$rules = Memcached_Requirements::factory();
 		return \is_scalar( $value ) ? $rules->get_count( $rules->get_payload( $value ) ) : null;
 	}
 
@@ -363,7 +363,7 @@ abstract class Object_Cache_Base {
 		}
 		$count = $this->get_runtime_count( $key );
 		if ( \is_int( $count ) && $offset >= 0 ) {
-			$count = Memcached_Rules::factory()->increment( $count, $offset );
+			$count = Memcached_Requirements::factory()->increment( $count, $offset );
 			$this->store_runtime( $key, $count );
 
 			return $count;
@@ -384,7 +384,7 @@ abstract class Object_Cache_Base {
 	private function decr_runtime( string $key, int $offset ): int|false {
 		$count = $this->get_runtime_count( $key );
 		if ( \is_int( $count ) && $offset >= 0 ) {
-			$count = Memcached_Rules::factory()->decrement( $count, $offset );
+			$count = Memcached_Requirements::factory()->decrement( $count, $offset );
 			$this->store_runtime( $key, $count );
 
 			return $count;

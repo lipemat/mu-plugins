@@ -13,7 +13,7 @@ namespace Lipe\Mu\Cache;
  *
  * @version 1.1.0
  *
- * @phpstan-import-type TYPE from Memcached_Rules
+ * @phpstan-import-type TYPE from Memcached_Requirements
  * @phpstan-type NEW_ITEM array{
  *     expires_at: int,
  *     payload: string,
@@ -31,7 +31,7 @@ trait MemcachedStandIn {
 	/**
 	 * Rules of the server this store stands in for.
 	 */
-	private readonly Memcached_Rules $rules;
+	private readonly Memcached_Requirements $rules;
 
 
 	/**

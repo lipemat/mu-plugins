@@ -27,9 +27,9 @@ final class In_Memory_Store implements Store {
 
 
 	/**
-	 * @param Memcached_Rules $rules - Rules of the server this store stands in for.
+	 * @param Memcached_Requirements $rules - Rules of the server this store stands in for.
 	 */
-	public function __construct( Memcached_Rules $rules ) {
+	public function __construct( Memcached_Requirements $rules ) {
 		$this->rules = $rules;
 	}
 
@@ -93,6 +93,6 @@ final class In_Memory_Store implements Store {
 	 * @return self
 	 */
 	public static function factory(): self {
-		return new self( Memcached_Rules::factory() );
+		return new self( Memcached_Requirements::factory() );
 	}
 }
