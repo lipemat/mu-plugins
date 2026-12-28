@@ -2,8 +2,10 @@
 declare( strict_types=1 );
 
 use Lipe\Mu\Cache\Groups;
+use Lipe\WP_Unit\Utils\PrivateAccess;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\RequiresMethod;
 
 /**
  * Characterization of the built cache key, for every handler.
@@ -122,6 +124,39 @@ final class Cache_Key_Test extends \Object_Cache_TestCase {
 	}
 
 
+	#[DataProvider( 'providerIdPairs' )]
+	public function test_id_pairs_store_separate_values( string $first, string $second, string $message ): void {
+		$this->object_cache->set( $first, 'first', self::GROUP );
+		$this->object_cache->set( $second, 'second', self::GROUP );
+		$this->object_cache->flush_runtime();
+
+		$values = $this->object_cache->get_multiple( [ $first, $second ], self::GROUP );
+
+		$this->assertSame( [ $first => 'first', $second => 'second' ], $values, $message );
+	}
+
+
+	public function test_long_id_with_symbols_stores_value(): void {
+		$id = \str_repeat( 'a.', 95 );
+
+		$result = $this->object_cache->set( $id, 'value', self::GROUP );
+		$this->object_cache->flush_runtime();
+
+		$this->assertTrue( $result, 'The value is stored.' );
+		$this->assertSame( 'value', $this->object_cache->get( $id, self::GROUP ), 'The value is read back.' );
+	}
+
+
+	#[RequiresMethod( \WP_Object_Cache::class, 'is_opcache_enabled' )]
+	public function test_file_name_starts_with_group_and_id(): void {
+		$this->seed_last_flushed( self::GROUP, self::LAST_FLUSHED );
+
+		$path = PrivateAccess::in()->call_private_method( $this->object_cache, 'file_path', [ $this->object_cache->key( 'item/one', self::GROUP ) ] );
+
+		$this->assertStringStartsWith( 'unit-tests--item--one--', \basename( $path ) );
+	}
+
+
 	public function test_similar_groups_store_separate_values(): void {
 		$this->object_cache->set( 'item', 'plain', 'unittests' );
 		$this->object_cache->set( 'item', 'spaced', 'unit tests' );
@@ -170,6 +205,40 @@ final class Cache_Key_Test extends \Object_Cache_TestCase {
 			'encoded space'  => [
 				'id'      => 'a%20b',
 				'message' => 'An id holding the encoded form is not a space.',
+			],
+		];
+	}
+
+
+	/**
+	 * @return array<string, array{ first: string, second: string, message: string }>
+	 */
+	public static function providerIdPairs(): array {
+		return [
+			'symbols'            => [
+				'first'   => 'a.b',
+				'second'  => 'a/b',
+				'message' => 'Each symbol is its own id.',
+			],
+			'symbol and dashes'  => [
+				'first'   => 'a.b',
+				'second'  => 'a--b',
+				'message' => 'Dashes never stand in for a symbol.',
+			],
+			'letter case'        => [
+				'first'   => 'AB',
+				'second'  => 'ab',
+				'message' => 'Letter case matters, even where file names ignore it.',
+			],
+			'accented letters'   => [
+				'first'   => 'é',
+				'second'  => 'è',
+				'message' => 'Each accented letter is its own id.',
+			],
+			'space and its code' => [
+				'first'   => 'a b',
+				'second'  => 'a:20b',
+				'message' => 'An encoded space is not another symbol.',
 			],
 		];
 	}

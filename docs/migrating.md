@@ -149,6 +149,9 @@ a persistent one which only lasts for the request. Search the project for code r
 The whitespace row applies to the OPcache handler too. Values stored under a key containing whitespace or `%` miss once
 after upgrading.
 
+The OPcache handler ends each file name with a hash of the key, so keys differing only by symbols or letter case no
+longer overwrite each other. Every stored value misses once after upgrading. Run `wp cache flush` to remove the old files.
+
 ## Non-persistent groups
 
 Core registers `counts`, `plugins`, `theme_json`, and `themes`. A project adds its own through

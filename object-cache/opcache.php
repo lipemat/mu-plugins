@@ -3,7 +3,7 @@ declare( strict_types=1 );
 /*
 Plugin Name: WordPress Opcache Cache Plugin
 Description: Opcache Object Cache plugin for WordPress.
-Version: 7.3.1
+Version: 7.3.2
 Author: Mat Lipe
 */
 
@@ -52,6 +52,11 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 	private const string CACHE_SUFFIX = '.cache.php';
 
 	private const string TEMP_SUFFIX = '.tmp.php';
+
+	/**
+	 * Most characters of a key shown in its file name, leaving room for the hash.
+	 */
+	private const int READABLE_LENGTH = 100;
 
 	/**
 	 * @var bool Stores if opcache is available.
@@ -594,12 +599,16 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache {
 	 * cached value as text where the directory is reachable. Executing the
 	 * file emits nothing because it only assigns variables.
 	 *
+	 * The key is there to be read by a person. The hash tells apart keys
+	 * which differ by symbols, letter case, or past the shortened part.
+	 *
 	 * @param string $key
 	 *
 	 * @return string
 	 */
 	private function file_path( string $key ): string {
-		return WP_CACHE_DIR . '/' . preg_replace( '/[^A-Za-z0-9_-]/', '--', $key ) . self::CACHE_SUFFIX;
+		$readable = \substr( (string) \preg_replace( '/[^A-Za-z0-9_-]/', '--', $key ), 0, self::READABLE_LENGTH );
+		return WP_CACHE_DIR . '/' . $readable . '--' . \sha1( $key ) . self::CACHE_SUFFIX;
 	}
 
 
