@@ -40,9 +40,10 @@ would run it outside WordPress, from this package's own phpunit and phpstan boot
 - `src/Cache/` — the `ObjectCache` interface, `Object_Cache_Base` holding the keys, groups, runtime cache, and operations of
   every handler, `Groups` holding one
   prefix's `group_last_flushed` values, `GroupsBatchLastFlushed` for handlers which preload every `group_last_flushed` key of a
-  prefix in one round trip, the `Store` interface with its `Memcached_Store`, `In_Memory_Store`, and `Opcache_Store`, `Memcached_Rules` holding the
+  prefix in one round trip, the `Store` interface with its `Memcached_Store`, `In_Memory_Store`, and `Opcache_Store`, `Locked_Store` letting
+  one request at a time change a key of an `Opcache_Store`, `Memcached_Rules` holding the
   server's limits, expirations, and counting, `ServerOperations` applying those rules to every call of a store without a
-  server, and `Stats` recording operation stats while `WP_DEBUG` is on. The cache keeps
+  server, `BatchWrites` making the writes of many keys out of single ones, and `Stats` recording operation stats while `WP_DEBUG` is on. The cache keeps
   `cache_hits`, `cache_misses`, and `stats` as public properties because Query Monitor reads them with
   `get_object_vars()`.
 - `css/` — Sass sources beside their committed `.css` and `.css.map` output. No build step runs on install, so a
@@ -75,6 +76,11 @@ package rather than the project and doubles as the second-load guard, so a stub 
 `Opcache_Store` writes PHP into `WP_CACHE_DIR` and `include`s it back. Anything reaching that file is executed, so it may
 only hold literals: `var_export()` an object and the next read calls a method of its class. A value holding an object or
 a reference is written as a serialized string.
+
+Only `Locked_Store` knows about locks, so the OPcache handler uses an `Opcache_Store` through it. A write added to
+`Store` must be wrapped in its `with_lock()`. Reads there and in `ServerOperations` change nothing without a lock: an expired
+item is a miss, which `Locked_Store` deletes afterward. A write made while a value is serialized never waits for a
+second lock, so it may fail.
 
 ---
 

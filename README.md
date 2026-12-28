@@ -93,6 +93,11 @@ each handler returns the same results.
 - Any class which can be serialized is persisted. Arrays without objects are stored as native PHP, which reads much
   faster.
 - Expired files stay on disk until they are read or the cache is flushed.
+- Every write locks its key through one of 64 `.lock` files in `WP_CACHE_DIR`, so `wp_cache_add()` and `wp_cache_incr()`
+  are atomic between requests as they are on Memcached. Reads never wait for a lock.
+- Keep `opcache.file_update_protection` at its default of `2`. At `0`, two writes of a key within one second may leave the
+  first one's value in OPcache.
+- On Windows, a read may miss while another request replaces its value, and PHP may log an `include` warning.
 
 ### In-memory handler for tests
 

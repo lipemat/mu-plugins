@@ -137,14 +137,15 @@ final class Opcache_Store_Test extends \WP_UnitTestCase {
 	}
 
 
-	public function test_expired_value_is_deleted_once_read(): void {
+	public function test_expired_value_is_left_on_disk(): void {
 		$store = Opcache_Store::factory( $this->directory );
 		$store->set( self::KEY, 'value', self::GROUP, - 1 );
 		$this->assertFileExists( self::get_path( $store ), 'The expired value is on disk before the read.' );
 
-		$store->get( self::KEY, self::GROUP );
+		$store->get( self::KEY, self::GROUP, $found );
 
-		self::assertFileDoesNotExist( self::get_path( $store ), 'Reading the expired value removes it.' );
+		$this->assertFalse( $found, 'The expired value is missing.' );
+		$this->assertFileExists( self::get_path( $store ), 'Deleting it without a lock could delete a newer value.' );
 	}
 
 

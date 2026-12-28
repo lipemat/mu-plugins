@@ -11,7 +11,7 @@ namespace Lipe\Mu\Cache;
  * Loaded manually by `object-cache/base.php` because the drop-in runs
  * before the Composer autoloader is registered.
  *
- * @version 1.0.0
+ * @version 1.1.0
  *
  * @phpstan-import-type TYPE from Memcached_Rules
  * @phpstan-type NEW_ITEM array{
@@ -28,6 +28,8 @@ namespace Lipe\Mu\Cache;
  * @phpstan-require-implements Store
  */
 trait ServerOperations {
+	use BatchWrites;
+
 	/**
 	 * Rules of the server this store stands in for.
 	 */
@@ -99,21 +101,6 @@ trait ServerOperations {
 		$was_stored = \is_array( $this->find_current( $key, $group ) );
 		$this->remove( $key, $group );
 		return $was_stored;
-	}
-
-
-	/**
-	 * @param string[] $keys  - Built cache keys.
-	 * @param string   $group - Where the cache contents are grouped.
-	 *
-	 * @return array<string, bool>
-	 */
-	public function delete_multiple( array $keys, string $group ): array {
-		$deleted = [];
-		foreach ( $keys as $key ) {
-			$deleted[ $key ] = $this->delete( $key, $group );
-		}
-		return $deleted;
 	}
 
 
@@ -194,33 +181,6 @@ trait ServerOperations {
 	}
 
 
-	/**
-	 * Store every value which can be stored.
-	 *
-	 * @param array<string, mixed> $values - Value by built cache key.
-	 * @param string               $group  - Where the cache contents are grouped.
-	 * @param int                  $expire - When the values expire.
-	 *
-	 * @throws \Throwable When a value cannot be serialized, after storing the others.
-	 * @return bool Whether the last value was stored, as `\Memcached::setMulti()` reports.
-	 */
-	public function set_multiple( array $values, string $group, int $expire = 0 ): bool {
-		$result = true;
-		$error = null;
-		foreach ( $values as $key => $value ) {
-			try {
-				$result = $this->set( $key, $value, $group, $expire );
-			} catch ( \Throwable $thrown ) {
-				$error = $thrown;
-			}
-		}
-		if ( $error instanceof \Throwable ) {
-			throw $error;
-		}
-		return $result;
-	}
-
-
 	public function close(): bool {
 		return true;
 	}
@@ -237,7 +197,6 @@ trait ServerOperations {
 	private function find_current( string $key, string $group ): ?array {
 		$item = $this->find( $key, $group );
 		if ( \is_array( $item ) && $this->rules->is_expired( $item['expires_at'] ) ) {
-			$this->remove( $key, $group );
 			return null;
 		}
 		return $item;

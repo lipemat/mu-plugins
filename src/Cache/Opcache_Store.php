@@ -11,7 +11,7 @@ namespace Lipe\Mu\Cache;
  * Loaded manually by `object-cache/base.php` because the drop-in runs
  * before the Composer autoloader is registered.
  *
- * @version 1.0.0
+ * @version 1.1.0
  *
  * @phpstan-import-type ITEM from ServerOperations
  * @phpstan-import-type NEW_ITEM from ServerOperations
@@ -78,6 +78,32 @@ final class Opcache_Store implements Store {
 
 
 	/**
+	 * Whether the file of an item outlived it.
+	 *
+	 * @param string $key   - Built cache key.
+	 * @param string $group - Where the cache contents are grouped.
+	 *
+	 * @return bool
+	 */
+	public function has_expired( string $key, string $group ): bool {
+		$item = $this->find( $key, $group );
+		return \is_array( $item ) && $this->rules->is_expired( $item['expires_at'] );
+	}
+
+
+	/**
+	 * Drop the copy OPcache holds of an item when its file changed since.
+	 *
+	 * Dropping a current copy would waste memory which OPcache only frees by restarting.
+	 *
+	 * @param string $key - Built cache key.
+	 */
+	public function forget_outdated( string $key ): void {
+		\opcache_invalidate( $this->file_path( $key ) );
+	}
+
+
+	/**
 	 * Get an item, whether or not it expired.
 	 *
 	 * @param string $key   - Built cache key.
@@ -118,24 +144,53 @@ final class Opcache_Store implements Store {
 		$contents = '<?php return ' . \var_export( $item, true ) . ';';
 
 		// Write to a temporary file first, so no request includes half a value.
-		$temp = $this->directory . '/' . \crc32( $key ) . '-' . \uniqid( '', true ) . self::TEMP_SUFFIX;
+		$temp = $this->temp_path( $key );
 		if ( \strlen( $contents ) !== \file_put_contents( $temp, $contents, LOCK_EX ) ) {
 			$this->delete_file( $temp );
 			return false;
 		}
 
 		$file = $this->file_path( $key );
-		if ( \rename( $temp, $file ) ) {
-			\opcache_invalidate( $file, true );
-			return true;
+		$previous = $this->move_aside( $key );
+		$is_saved = \rename( $temp, $file );
+		\opcache_invalidate( $file, true );
+		if ( \is_string( $previous ) ) {
+			$this->delete_file( $previous );
 		}
 		$this->delete_file( $temp );
-		return false;
+		return $is_saved;
 	}
 
 
 	private function remove( string $key, string $group ): void {
+		$previous = $this->move_aside( $key );
+		if ( \is_string( $previous ) ) {
+			$this->delete_file( $previous );
+		}
 		$this->delete_file( $this->file_path( $key ) );
+	}
+
+
+	/**
+	 * Free the file name of an item on Windows, where a file being read
+	 * cannot be replaced, and keeps its name after it is deleted.
+	 *
+	 * Until a new file takes the name, reads miss.
+	 *
+	 * @param string $key - Built cache key.
+	 *
+	 * @return string|null Path the file is at now, or `null` when nothing moved.
+	 */
+	private function move_aside( string $key ): ?string {
+		if ( 'Windows' !== PHP_OS_FAMILY ) {
+			return null;
+		}
+		$file = $this->file_path( $key );
+		$moved = $this->temp_path( $key );
+		if ( \rename( $file, $moved ) ) {
+			return $moved;
+		}
+		return null;
 	}
 
 
@@ -198,6 +253,18 @@ final class Opcache_Store implements Store {
 	private function file_path( string $key ): string {
 		$readable = \substr( (string) \preg_replace( '/[^A-Za-z0-9_-]/', '--', $key ), 0, self::READABLE_LENGTH );
 		return $this->directory . '/' . $readable . '--' . \sha1( $key ) . self::CACHE_SUFFIX;
+	}
+
+
+	/**
+	 * Get a path no other write uses.
+	 *
+	 * @param string $key - Built cache key.
+	 *
+	 * @return string
+	 */
+	private function temp_path( string $key ): string {
+		return $this->directory . '/' . \crc32( $key ) . '-' . \uniqid( '', true ) . self::TEMP_SUFFIX;
 	}
 
 

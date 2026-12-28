@@ -3,7 +3,7 @@ declare( strict_types=1 );
 /*
 Plugin Name: WordPress Opcache Cache Plugin
 Description: Opcache Object Cache plugin for WordPress.
-Version: 8.0.0
+Version: 8.1.0
 Author: Mat Lipe
 */
 
@@ -19,9 +19,9 @@ Author: Mat Lipe
  */
 
 use Lipe\Mu\Cache\GroupsBatchLastFlushed;
+use Lipe\Mu\Cache\Locked_Store;
 use Lipe\Mu\Cache\Object_Cache_Base;
 use Lipe\Mu\Cache\ObjectCache;
-use Lipe\Mu\Cache\Opcache_Store;
 
 // Stop direct access
 if ( ! \defined( 'ABSPATH' ) ) {
@@ -37,7 +37,7 @@ final class WP_Object_Cache extends Object_Cache_Base implements ObjectCache, Gr
 
 
 	public function __construct() {
-		$this->store = Opcache_Store::factory( WP_CACHE_DIR );
+		$this->store = Locked_Store::factory( WP_CACHE_DIR );
 
 		parent::__construct();
 	}

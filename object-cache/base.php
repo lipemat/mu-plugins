@@ -16,7 +16,7 @@ declare( strict_types=1 );
  *
  * @see     stubs/object-cache.php
  *
- * @version 8.5.0
+ * @version 8.6.0
  */
 
 // Stop direct access
@@ -43,9 +43,11 @@ require_once __DIR__ . '/../src/Cache/Object_Cache_Base.php';
 require_once __DIR__ . '/../src/Cache/Store.php';
 require_once __DIR__ . '/../src/Cache/Memcached_Store.php';
 require_once __DIR__ . '/../src/Cache/Memcached_Rules.php';
+require_once __DIR__ . '/../src/Cache/BatchWrites.php';
 require_once __DIR__ . '/../src/Cache/ServerOperations.php';
 require_once __DIR__ . '/../src/Cache/In_Memory_Store.php';
 require_once __DIR__ . '/../src/Cache/Opcache_Store.php';
+require_once __DIR__ . '/../src/Cache/Locked_Store.php';
 
 /**
  * Adds data to the cache, if the cache key does not already exist.

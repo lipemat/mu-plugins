@@ -22,7 +22,7 @@ final class Cache_Security_Test extends Object_Cache_TestCase {
 	public function test_construct_writes_htaccess_deny_rule(): void {
 		$htaccess = WP_CACHE_DIR . DIRECTORY_SEPARATOR . '.htaccess';
 		\unlink( $htaccess );
-		$this->assertFileDoesNotExist( $htaccess, 'The arrange must start without the deny rule.' );
+		self::assertFileDoesNotExist( $htaccess, 'The arrange must start without the deny rule.' );
 
 		new WP_Object_Cache();
 
@@ -33,7 +33,7 @@ final class Cache_Security_Test extends Object_Cache_TestCase {
 	public function test_construct_writes_index_file(): void {
 		$index = WP_CACHE_DIR . DIRECTORY_SEPARATOR . 'index.php';
 		\unlink( $index );
-		$this->assertFileDoesNotExist( $index, 'The arrange must start without the index file.' );
+		self::assertFileDoesNotExist( $index, 'The arrange must start without the index file.' );
 
 		new WP_Object_Cache();
 
@@ -68,7 +68,7 @@ final class Cache_Security_Test extends Object_Cache_TestCase {
 
 		$this->object_cache->flush();
 
-		$this->assertFileDoesNotExist( $this->file_path( 'goalie' ), 'Flushing must remove the entry from disk.' );
+		self::assertFileDoesNotExist( $this->file_path( 'goalie' ), 'Flushing must remove the entry from disk.' );
 	}
 
 
@@ -76,6 +76,7 @@ final class Cache_Security_Test extends Object_Cache_TestCase {
 	 * Resolve where an entry lands on disk, matching the handler's own naming.
 	 */
 	private function file_path( string $key, string $group = 'default' ): string {
-		return (string) PrivateAccess::in()->call_private_method( PrivateAccess::in()->get_private_property( $this->object_cache, 'store' ), 'file_path', [ $this->get_cache_key( $key, $group ) ] );
+		$store = PrivateAccess::in()->get_private_property( PrivateAccess::in()->get_private_property( $this->object_cache, 'store' ), 'store' );
+		return (string) PrivateAccess::in()->call_private_method( $store, 'file_path', [ $this->get_cache_key( $key, $group ) ] );
 	}
 }
