@@ -13,7 +13,7 @@ namespace Lipe\Mu\Cache;
  * Loaded manually by `object-cache/base.php` because the drop-in runs
  * before the Composer autoloader is registered.
  *
- * @version 1.1.1
+ * @version 1.2.0
  *
  * @phpstan-import-type ITEM from MemcachedStandIn
  * @phpstan-import-type NEW_ITEM from MemcachedStandIn
@@ -49,11 +49,32 @@ final class Opcache_Store implements Store {
 	private const int READABLE_LENGTH = 100;
 
 	/**
+	 * Classes `rebuild()` can restore. PHP restores `stdClass` on its own.
+	 */
+	private const array REBUILT_CLASSES = [
+		\WP_Post::class,
+		\WP_Site::class,
+		\WP_User::class,
+	];
+
+	/**
+	 * Start of an object in `var_export()` output, which doubles the backslash in text.
+	 */
+	private const string EXPORTED_OBJECT = '/(?<!\\\\)(\\\\\w+)::__set_state\(/';
+
+	/**
 	 * Locks held by this store, by their number.
 	 *
 	 * @var array<int, \SplFileObject>
 	 */
 	private array $locks = [];
+
+	/**
+	 * Closures creating an object from its properties, by class.
+	 *
+	 * @var array<class-string, \Closure( array<mixed> ): object>
+	 */
+	private array $builders = [];
 
 
 	/**
@@ -146,6 +167,23 @@ final class Opcache_Store implements Store {
 
 	public function get_bucket( string $group ): string {
 		return Object_Cache_Base::DEFAULT_GROUP;
+	}
+
+
+	/**
+	 * Create an object from its properties, for the files this store writes.
+	 *
+	 * Runs no constructor, because the one of `WP_User` loads its capabilities again.
+	 *
+	 * @param class-string $class_name - One of `REBUILT_CLASSES`.
+	 * @param array<mixed> $properties - Value by property name.
+	 *
+	 * @throws \ReflectionException When the class is not loaded.
+	 * @return object
+	 */
+	public function rebuild( string $class_name, array $properties ): object {
+		$this->builders[ $class_name ] ??= $this->create_builder( $class_name );
+		return $this->builders[ $class_name ]( $properties );
 	}
 
 
@@ -318,7 +356,7 @@ final class Opcache_Store implements Store {
 	/**
 	 * Write an item to its file.
 	 *
-	 * Arrays stay native because OPcache serves them faster than they unserialize.
+	 * Arrays and objects stay native because OPcache serves them faster than they unserialize.
 	 *
 	 * @phpstan-param NEW_ITEM $item
 	 *
@@ -330,10 +368,11 @@ final class Opcache_Store implements Store {
 	 * @return bool
 	 */
 	private function save( string $key, array $item, mixed $value, string $group ): bool {
-		if ( \is_array( $value ) && $this->is_native( $value ) ) {
+		if ( ( \is_array( $value ) || \is_object( $value ) ) && $this->is_native( $value ) ) {
 			$item['payload'] = $value;
 		}
-		$contents = '<?php return ' . \var_export( $item, true ) . ';';
+		$code = \preg_replace( self::EXPORTED_OBJECT, '$this->rebuild( $1::class, ', \var_export( $item, true ) );
+		$contents = "<?php return {$code};";
 
 		// Write to a temporary file first, so no request includes half a value.
 		$temp = $this->temp_path( $key );
@@ -389,31 +428,73 @@ final class Opcache_Store implements Store {
 
 
 	/**
-	 * Whether an array holds no object or shared reference, which only serializing keeps.
+	 * Whether PHP code can hold a value as it is.
 	 *
+	 * Only serializing keeps other classes, an object found twice, or a shared reference.
 	 * A reference found once, as `foreach` leaves behind, is a plain value.
 	 *
-	 * @param array<mixed>        $value      - Array to check.
-	 * @param array<string, true> $references - Ids of the references found so far.
+	 * @param array<mixed>|object     $value - Value to check.
+	 * @param array<int|string, true> $found - Ids of the objects and references found so far.
 	 *
 	 * @throws \ReflectionException
 	 * @return bool
 	 */
-	private function is_native( array $value, array &$references = [] ): bool {
+	private function is_native( array|object $value, array &$found = [] ): bool {
+		if ( \is_object( $value ) ) {
+			$id = \spl_object_id( $value );
+			if ( isset( $found[ $id ] ) || ! $this->is_native_object( $value ) ) {
+				return false;
+			}
+			$found[ $id ] = true;
+			$value = (array) $value;
+		}
 		foreach ( $value as $key => $item ) {
 			$reference = \ReflectionReference::fromArrayElement( $value, $key );
 			if ( $reference instanceof \ReflectionReference ) {
-				if ( isset( $references[ $reference->getId() ] ) ) {
+				if ( isset( $found[ $reference->getId() ] ) ) {
 					return false;
 				}
-				$references[ $reference->getId() ] = true;
+				$found[ $reference->getId() ] = true;
 			}
-			$is_native = \is_array( $item ) ? $this->is_native( $item, $references ) : null === $item || \is_scalar( $item );
+			$is_native = \is_array( $item ) || \is_object( $item ) ? $this->is_native( $item, $found ) : null === $item || \is_scalar( $item );
 			if ( ! $is_native ) {
 				return false;
 			}
 		}
 		return true;
+	}
+
+
+	/**
+	 * Whether an object can be rebuilt, leaving aside what its properties hold.
+	 *
+	 * @param object $value - Object to check.
+	 *
+	 * @throws \ReflectionException
+	 * @return bool
+	 */
+	private function is_native_object( object $value ): bool {
+		if ( \stdClass::class === $value::class ) {
+			return true;
+		}
+		// Rebuilding would bring back the default of an unset property.
+		return \in_array( $value::class, self::REBUILT_CLASSES, true ) && [] === \array_diff_key( (array) $this->rebuild( $value::class, [] ), (array) $value );
+	}
+
+
+	/**
+	 * @param class-string $class_name - One of `REBUILT_CLASSES`.
+	 *
+	 * @throws \ReflectionException When the class is not loaded.
+	 * @return \Closure( array<mixed> ): object
+	 */
+	private function create_builder( string $class_name ): \Closure {
+		$blank = new \ReflectionClass( $class_name )->newInstanceWithoutConstructor();
+		$builder = function( array $properties ) use ( $blank ): object {
+			return \clone( $blank, $properties );
+		};
+		// Private properties can only be set from inside the class.
+		return \Closure::bind( $builder, null, $class_name );
 	}
 
 

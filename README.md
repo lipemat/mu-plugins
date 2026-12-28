@@ -91,8 +91,8 @@ each handler returns the same results.
 The `opcache.php` handler keeps each value in a PHP file under `WP_CACHE_DIR`, which OPcache serves from memory.
 
 - Values over 1MB and keys over 250 bytes are refused, as on Memcached.
-- Any class which can be serialized is persisted. Arrays without objects are stored as native PHP, which reads much
-  faster.
+- Any class which can be serialized is persisted. Arrays, `stdClass`, `WP_Post`, `WP_Site`, and `WP_User` are stored as
+  native PHP, which reads much faster. A value holding any other class is stored serialized.
 - Expired files stay on disk until they are read or the cache is flushed.
 - Every write locks its key through one of 64 `.lock` files in `WP_CACHE_DIR`, so `wp_cache_add()` and `wp_cache_incr()`
   are atomic between requests as they are on Memcached. Reads never wait for a lock.
@@ -134,8 +134,9 @@ back with `include`, so write access to that directory is code execution. The ha
 value as text. Only Apache honors the `.htaccess` — on any other server, point `WP_CACHE_DIR` at a path outside the
 document root.
 
-Files only hold literal values. A value containing an object is written as a serialized string, so including the file never
-runs code of a stored class. Reading the value unserializes that string, as Memcached does.
+Files hold literal values, and the properties of `stdClass`, `WP_Post`, `WP_Site`, and `WP_User` objects, which are
+rebuilt without running a constructor. A value containing any other class is written as a serialized string, which reading
+the value unserializes, as Memcached does.
 
 ## Running the tests
 

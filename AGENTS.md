@@ -73,8 +73,9 @@ Per-project values reach the package through the `LIPE_MU_*` constants defined i
 package rather than the project and doubles as the second-load guard, so a stub leaves it to `load.php`.
 
 `Opcache_Store` writes PHP into `WP_CACHE_DIR` and `include`s it back. Anything reaching that file is executed, so it may
-only hold literals: `var_export()` an object and the next read calls a method of its class. A value holding an object or
-a reference is written as a serialized string.
+only hold literals, `(object)` casts, and calls to `rebuild()`: `var_export()` any other class and the next read calls a
+method of it. `REBUILT_CLASSES` lists the classes `rebuild()` restores, which must keep all of their state in properties.
+A value holding another class, one object twice, or a shared reference is written as a serialized string.
 
 Only `Opcache_Store` knows about locks, never `MemcachedStandIn`. It imports each write of the trait under a private name
 and wraps it in `with_lock()`, so a write added to the trait must be wrapped there too. Reads in the trait change nothing:

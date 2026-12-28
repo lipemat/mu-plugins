@@ -11,7 +11,7 @@ namespace Lipe\Mu\Cache;
  * Loaded manually by `object-cache/base.php` because the drop-in runs
  * before the Composer autoloader is registered.
  *
- * @version 1.1.0
+ * @version 1.1.1
  *
  * @phpstan-import-type TYPE from Memcached_Requirements
  * @phpstan-type NEW_ITEM array{
@@ -21,7 +21,7 @@ namespace Lipe\Mu\Cache;
  * }
  * @phpstan-type ITEM array{
  *     expires_at: int,
- *     payload: string|array<mixed>,
+ *     payload: string|array<mixed>|object,
  *     type: TYPE
  * }
  *

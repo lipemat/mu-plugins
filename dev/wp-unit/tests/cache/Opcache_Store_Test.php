@@ -78,12 +78,43 @@ final class Opcache_Store_Test extends \WP_UnitTestCase {
 	}
 
 
-	public function test_array_with_object_is_serialized(): void {
-		$value = [ 'nested' => [ (object) [ 'name' => 'stored' ] ] ];
+	/**
+	 * @param \Closure(): (object|array<mixed>) $get_value
+	 */
+	#[DataProvider( 'providerNativeObjects' )]
+	public function test_object_is_native( \Closure $get_value, string $message ): void {
+		$value = $get_value();
 
-		$payload = $this->store_and_include( $value );
+		$payload = $this->store_and_find( $value );
 
-		$this->assertSame( \serialize( $value ), $payload );
+		$this->assertSame( \serialize( $value ), \serialize( $payload ), $message );
+	}
+
+
+	/**
+	 * @param \Closure(): (object|array<mixed>) $get_value
+	 */
+	#[DataProvider( 'providerSerializedObjects' )]
+	public function test_object_is_serialized( \Closure $get_value, string $message ): void {
+		$value = $get_value();
+
+		$payload = $this->store_and_find( $value );
+
+		$this->assertSame( \serialize( $value ), $payload, $message );
+	}
+
+
+	public function test_changing_native_object_leaves_stored_value(): void {
+		$store = Opcache_Store::factory( $this->directory );
+		$store->set( self::KEY, new \WP_Post( (object) [ 'post_title' => 'stored', 'extra' => (object) [ 'id' => 1 ] ] ), self::GROUP );
+		$first = $store->get( self::KEY, self::GROUP );
+		$first->post_title = 'changed';
+		$first->extra->id = 2;
+
+		$second = $store->get( self::KEY, self::GROUP );
+
+		$this->assertSame( 'stored', $second->post_title, 'The object is not shared between reads.' );
+		$this->assertSame( 1, $second->extra->id, 'Nor is an object it holds.' );
 	}
 
 
@@ -217,6 +248,20 @@ final class Opcache_Store_Test extends \WP_UnitTestCase {
 
 
 	/**
+	 * Store a value, then get its payload as the store reads it from disk.
+	 *
+	 * @param object|array<mixed> $value
+	 *
+	 * @return object|array<mixed>|string
+	 */
+	private function store_and_find( object|array $value ): object|array|string {
+		$store = Opcache_Store::factory( $this->directory );
+		$store->set( self::KEY, $value, self::GROUP );
+		return PrivateAccess::in()->call_private_method( $store, 'find', [ self::KEY, self::GROUP ] )['payload'];
+	}
+
+
+	/**
 	 * Get the names of every file except the locks.
 	 *
 	 * @return string[]
@@ -259,6 +304,97 @@ final class Opcache_Store_Test extends \WP_UnitTestCase {
 			return ! $token->is( $literals ) && ! $token->is( [ '(', ')', ',', ';', '-', '.', 'NULL', 'true', 'false', 'INF', 'NAN' ] );
 		} );
 		return \array_values( \array_map( \strval( ... ), $code ) );
+	}
+
+
+	/**
+	 * @return array<string, array{get_value: \Closure(): (object|array<mixed>), message: string}>
+	 */
+	public static function providerNativeObjects(): array {
+		return [
+			'database row'            => [
+				'get_value' => fn(): object => (object) [ 'ID' => '1', 'post_title' => "it's", 5 => null, '' => 1.5 ],
+				'message'   => 'Every property keeps its name and type.',
+			],
+			'nested rows'             => [
+				'get_value' => fn(): array => [ 'rows' => [ (object) [ 'id' => 1 ], (object) [ 'child' => (object) [ 'id' => 2 ] ] ] ],
+				'message'   => 'Rows are native at any depth.',
+			],
+			'post'                    => [
+				'get_value' => fn(): \WP_Post => new \WP_Post( (object) [ 'ID' => 7, 'post_title' => 'Post', 'ancestors' => [ 1 ] ] ),
+				'message'   => 'A post keeps the properties added to it.',
+			],
+			'posts'                   => [
+				'get_value' => fn(): array => [ new \WP_Post( (object) [ 'ID' => 1 ] ), new \WP_Post( (object) [ 'ID' => 2 ] ) ],
+				'message'   => 'Posts in an array are native.',
+			],
+			'site'                    => [
+				'get_value' => function(): \WP_Site {
+					$site = new \WP_Site( (object) [ 'blog_id' => '3', 'domain' => 'example.test' ] );
+					$site->blogname = 'Site';
+					return $site;
+				},
+				'message'   => 'A site keeps the details added to it.',
+			],
+			'user'                    => [
+				'get_value' => fn(): \WP_User => self::factory()->user->create_and_get( [ 'role' => 'editor' ] ),
+				'message'   => 'A user keeps its data, capabilities, and private site id.',
+			],
+			'text looking like class' => [
+				'get_value' => fn(): \WP_Post => new \WP_Post( (object) [ 'post_content' => "\\WP_Post::__set_state(array( '\\WP_User::__set_state( \\\\WP_Site::__set_state(" ] ),
+				'message'   => 'Only code is changed, never text.',
+			],
+		];
+	}
+
+
+	/**
+	 * @return array<string, array{get_value: \Closure(): (object|array<mixed>), message: string}>
+	 */
+	public static function providerSerializedObjects(): array {
+		return [
+			'other class'             => [
+				'get_value' => fn(): array => [ 'row' => (object) [ 'list' => new \ArrayObject( [ 1 ] ) ] ],
+				'message'   => 'Only known classes can be rebuilt.',
+			],
+			'enum'                    => [
+				'get_value' => fn(): object => (object) [ 'mode' => \RoundingMode::HalfEven ],
+				'message'   => 'Only known classes can be rebuilt.',
+			],
+			'object found twice'      => [
+				'get_value' => function(): array {
+					$row = (object) [ 'id' => 1 ];
+					return [ $row, 'nested' => [ $row ] ];
+				},
+				'message'   => 'Native PHP would make it two objects.',
+			],
+			'object holding itself'   => [
+				'get_value' => function(): object {
+					$row = new \stdClass();
+					$row->self = $row;
+					return $row;
+				},
+				'message'   => 'Native PHP cannot hold it.',
+			],
+			'properties sharing text' => [
+				'get_value' => function(): object {
+					$text = 'shared';
+					$row = new \stdClass();
+					$row->one = &$text;
+					$row->two = &$text;
+					return $row;
+				},
+				'message'   => 'Native PHP would separate them.',
+			],
+			'post missing a property' => [
+				'get_value' => function(): \WP_Post {
+					$post = new \WP_Post( (object) [ 'ID' => 7 ] );
+					unset( $post->post_title );
+					return $post;
+				},
+				'message'   => 'Rebuilding the post would bring the default back.',
+			],
+		];
 	}
 
 
